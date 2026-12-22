@@ -26,7 +26,7 @@ func runTraffic(ctx context.Context, shopURL string) {
 			}
 		})
 	}
-	log.Printf("trafik üretiliyor: %s", shopURL)
+	log.Printf("generating traffic: %s", shopURL)
 	workers.Wait()
 }
 

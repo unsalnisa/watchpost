@@ -28,11 +28,11 @@ func (l *LogEntry) normalize() error {
 	switch l.Level {
 	case "debug", "info", "warn", "error":
 	default:
-		return fmt.Errorf("level debug, info, warn veya error olmalı")
+		return fmt.Errorf("level must be debug, info, warn, or error")
 	}
 	l.Service = cleanText(l.Service, 200)
 	if l.Service == "" {
-		return fmt.Errorf("service zorunlu")
+		return fmt.Errorf("service is required")
 	}
 	l.Message = cleanText(l.Message, 4000)
 	l.TraceID = validTraceID(l.TraceID)
@@ -45,7 +45,7 @@ func (l *LogEntry) normalize() error {
 		attrs = map[string]any{"_truncated": true}
 	} else if len(l.Attributes) > 0 {
 		if err := json.Unmarshal(l.Attributes, &attrs); err != nil {
-			return fmt.Errorf("attributes bir JSON nesnesi olmalı")
+			return fmt.Errorf("attributes must be a JSON object")
 		}
 	}
 	l.Attributes = encodeAttributes(attrs)
@@ -99,17 +99,17 @@ func handleCreateLogs(store *eventStore) http.HandlerFunc {
 			return
 		}
 		if len(logs) == 0 || len(logs) > maxBatchSize {
-			writeError(w, http.StatusUnprocessableEntity, fmt.Sprintf("pakette 1-%d log olmalı", maxBatchSize))
+			writeError(w, http.StatusUnprocessableEntity, fmt.Sprintf("batch must contain 1 to %d logs", maxBatchSize))
 			return
 		}
 		for i := range logs {
 			if err := logs[i].normalize(); err != nil {
-				writeError(w, http.StatusUnprocessableEntity, fmt.Sprintf("%d. log: %v", i+1, err))
+				writeError(w, http.StatusUnprocessableEntity, fmt.Sprintf("log %d: %v", i+1, err))
 				return
 			}
 		}
 		if err := store.addLogs(r.Context(), logs); err != nil {
-			serverError(w, "loglar kaydedilemedi", err)
+			serverError(w, "could not save logs", err)
 			return
 		}
 		ingested.WithLabelValues("log").Add(float64(len(logs)))
@@ -142,7 +142,7 @@ func handleListLogs(store *eventStore) http.HandlerFunc {
 			ORDER BY occurred_at DESC, id DESC LIMIT $6`,
 			since, q.Get("service"), q.Get("level"), q.Get("trace_id"), q.Get("q"), limit)
 		if err != nil {
-			serverError(w, "loglar listelenemedi", err)
+			serverError(w, "could not list logs", err)
 			return
 		}
 		logs, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (LogEntry, error) {
@@ -151,7 +151,7 @@ func handleListLogs(store *eventStore) http.HandlerFunc {
 			return l, err
 		})
 		if err != nil {
-			serverError(w, "loglar listelenemedi", err)
+			serverError(w, "could not list logs", err)
 			return
 		}
 		writeJSON(w, http.StatusOK, logs)

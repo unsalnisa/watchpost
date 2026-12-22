@@ -51,12 +51,12 @@ export function Loaded<T>({ state, empty, isEmpty, children }: {
 }) {
   if (state.data === undefined) {
     return state.error
-      ? <p className="notice" role="alert">Veri alınamadı: {state.error} <button onClick={state.reload}>Tekrar dene</button></p>
-      : <div className="skeleton" role="status"><span className="visually-hidden">Yükleniyor</span><i /><i /><i /></div>
+      ? <p className="notice" role="alert">Could not load data: {state.error} <button onClick={state.reload}>Try again</button></p>
+      : <div className="skeleton" role="status"><span className="visually-hidden">Loading</span><i /><i /><i /></div>
   }
   return (
     <>
-      {state.error && <p className="notice" role="alert">Son yenileme başarısız, eski veriler gösteriliyor: {state.error}</p>}
+      {state.error && <p className="notice" role="alert">Could not refresh, showing earlier data: {state.error}</p>}
       {isEmpty?.(state.data) ? <div className="empty">{empty}</div> : children(state.data)}
     </>
   )
@@ -85,7 +85,7 @@ export function sortBy<T, K extends string>(rows: T[], sort: Sort<K>, value: (ro
   return rows.toSorted((a, b) => {
     const left = value(a, sort.key)
     const right = value(b, sort.key)
-    const order = typeof left === 'string' ? left.localeCompare(String(right), 'tr') : left - Number(right)
+    const order = typeof left === 'string' ? left.localeCompare(String(right), 'en') : left - Number(right)
     return sort.descending ? -order : order
   })
 }
@@ -108,7 +108,7 @@ export function SortHeader<K extends string>({ sort, name, numeric, children }: 
 
 export function Highlight({ text, query }: { text: string; query: string }) {
   if (!query) return text
-  const at = text.toLocaleLowerCase('tr').indexOf(query.toLocaleLowerCase('tr'))
+  const at = text.toLowerCase().indexOf(query.toLowerCase())
   if (at < 0) return text
   const end = at + query.length
   return <>{text.slice(0, at)}<mark>{text.slice(at, end)}</mark>{text.slice(end)}</>

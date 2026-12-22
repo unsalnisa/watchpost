@@ -21,10 +21,10 @@ func decodeJSON(w http.ResponseWriter, r *http.Request, maxBytes int64, v any) b
 	if err := dec.Decode(v); err != nil {
 		var tooLarge *http.MaxBytesError
 		if errors.As(err, &tooLarge) {
-			writeError(w, http.StatusRequestEntityTooLarge, "istek çok büyük")
+			writeError(w, http.StatusRequestEntityTooLarge, "request too large")
 			return false
 		}
-		writeError(w, http.StatusBadRequest, "geçersiz JSON: "+err.Error())
+		writeError(w, http.StatusBadRequest, "invalid JSON: "+err.Error())
 		return false
 	}
 	return true
@@ -37,7 +37,7 @@ func parseWindow(w http.ResponseWriter, r *http.Request) (time.Duration, bool) {
 	}
 	d, err := time.ParseDuration(s)
 	if err != nil || d < time.Minute || d > maxWindow {
-		writeError(w, http.StatusBadRequest, "window geçersiz: ör. 15m, 1h, 24h (1m ile 168h arası)")
+		writeError(w, http.StatusBadRequest, "invalid window: use a value like 15m, 1h, or 24h (from 1m to 168h)")
 		return 0, false
 	}
 	return d, true
@@ -50,7 +50,7 @@ func parseLimit(w http.ResponseWriter, r *http.Request, fallback, max int) (int,
 	}
 	n, err := strconv.Atoi(s)
 	if err != nil || n < 1 || n > max {
-		writeError(w, http.StatusBadRequest, "limit 1-"+strconv.Itoa(max)+" arasında bir sayı olmalı")
+		writeError(w, http.StatusBadRequest, "limit must be a number from 1 to "+strconv.Itoa(max))
 		return 0, false
 	}
 	return n, true

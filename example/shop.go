@@ -44,10 +44,10 @@ func openShopDB(ctx context.Context, client *watchpost.Client, url string) (*pgx
 		SELECT pg_advisory_lock(7270002);
 		CREATE SCHEMA IF NOT EXISTS shop;
 		CREATE TABLE IF NOT EXISTS shop.products (id INT PRIMARY KEY, name TEXT NOT NULL, price NUMERIC(10, 2) NOT NULL);
-		INSERT INTO shop.products SELECT g, 'Ürün ' || g, 10 + g FROM generate_series(1, 100) g WHERE g <> 13
-		ON CONFLICT DO NOTHING;`)
+		INSERT INTO shop.products SELECT g, 'Product ' || g, 10 + g FROM generate_series(1, 100) g WHERE g <> 13
+		ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name;`)
 	if err != nil {
-		return nil, fmt.Errorf("mağaza tabloları oluşturulamadı: %w", err)
+		return nil, fmt.Errorf("could not create shop tables: %w", err)
 	}
 
 	cfg.ConnConfig.Tracer = otelpgx.NewTracer(
@@ -75,15 +75,15 @@ func (s *shop) findProduct(ctx context.Context, id int) (*product, error) {
 func (s *shop) getProduct(w http.ResponseWriter, r *http.Request) {
 	id, err := strconv.Atoi(r.PathValue("id"))
 	if err != nil {
-		http.Error(w, "geçersiz ürün", http.StatusBadRequest)
+		http.Error(w, "invalid product", http.StatusBadRequest)
 		return
 	}
 	p, err := s.findProduct(r.Context(), id)
 	if err != nil {
-		fail(w, r, "ürün okunamadı", err)
+		fail(w, r, "could not read product", err)
 		return
 	}
-	slog.InfoContext(r.Context(), "ürün görüntülendi", "ürün", p.Name)
+	slog.InfoContext(r.Context(), "product viewed", "product", p.Name)
 	writeJSON(w, p)
 }
 
@@ -91,19 +91,19 @@ func (s *shop) search(w http.ResponseWriter, r *http.Request) {
 	delay := 0.02 + rand.Float64()*0.05
 	if rand.IntN(100) < 5 {
 		delay = 1.5 + rand.Float64()
-		slog.WarnContext(r.Context(), "arama indeksi kullanılamadı, tam tarama yapılıyor")
+		slog.WarnContext(r.Context(), "search index unavailable, running a full scan")
 	}
 	rows, err := s.db.Query(r.Context(), `
-		WITH gecikme AS MATERIALIZED (SELECT pg_sleep($1))
-		SELECT id, name, price FROM shop.products, gecikme
+		WITH delay AS MATERIALIZED (SELECT pg_sleep($1))
+		SELECT id, name, price FROM shop.products, delay
 		WHERE name ILIKE '%' || $2 || '%' ORDER BY price LIMIT 10`, delay, r.URL.Query().Get("q"))
 	if err != nil {
-		fail(w, r, "arama yapılamadı", err)
+		fail(w, r, "search failed", err)
 		return
 	}
 	products, err := pgx.CollectRows(rows, pgx.RowToStructByPos[product])
 	if err != nil {
-		fail(w, r, "arama yapılamadı", err)
+		fail(w, r, "search failed", err)
 		return
 	}
 	writeJSON(w, products)
@@ -113,14 +113,14 @@ func (s *shop) checkout(w http.ResponseWriter, r *http.Request) {
 	order := rand.IntN(100000)
 	p, err := s.findProduct(r.Context(), 1+rand.IntN(12))
 	if err != nil {
-		fail(w, r, "ürün okunamadı", err)
+		fail(w, r, "could not read product", err)
 		return
 	}
 	if err := s.pay(r.Context(), order, p.Price); err != nil {
-		fail(w, r, "ödeme alınamadı", fmt.Errorf("sipariş %d: %w", order, err))
+		fail(w, r, "payment failed", fmt.Errorf("order %d: %w", order, err))
 		return
 	}
-	slog.InfoContext(r.Context(), "sipariş tamamlandı", "sipariş", order, "tutar", p.Price)
+	slog.InfoContext(r.Context(), "order completed", "order", order, "amount", p.Price)
 	writeJSON(w, map[string]any{"order": order, "status": "paid"})
 }
 
@@ -135,18 +135,18 @@ func (s *shop) pay(ctx context.Context, order int, amount float64) error {
 	}
 	resp, err := s.http.Do(req)
 	if err != nil {
-		return fmt.Errorf("ödeme servisine ulaşılamadı: %w", err)
+		return fmt.Errorf("could not reach payment service: %w", err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("ödeme servisi %d döndürdü", resp.StatusCode)
+		return fmt.Errorf("payment service returned %d", resp.StatusCode)
 	}
 	return nil
 }
 
 func fail(w http.ResponseWriter, r *http.Request, message string, err error) {
 	watchpost.CaptureError(r.Context(), err)
-	slog.ErrorContext(r.Context(), message, "hata", err)
+	slog.ErrorContext(r.Context(), message, "error", err)
 	http.Error(w, message, http.StatusInternalServerError)
 }
 

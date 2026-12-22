@@ -67,7 +67,7 @@ func handleStats(store *eventStore) http.HandlerFunc {
 		}
 		stats, err := store.stats(r.Context(), r.URL.Query().Get("service"), time.Now().Add(-window))
 		if err != nil {
-			serverError(w, "istatistik hesaplanamadı", err)
+			serverError(w, "could not calculate statistics", err)
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{

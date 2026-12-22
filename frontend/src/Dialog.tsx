@@ -27,7 +27,7 @@ export function Dialog({ title, className = '', hideHeader, onClose, children }:
         {!hideHeader && (
           <header className="dialog-header">
             <h2>{title}</h2>
-            <button className="icon-button" aria-label="Kapat" onClick={onClose}><Icon name="close" /></button>
+            <button className="icon-button" aria-label="Close" onClick={onClose}><Icon name="close" /></button>
           </header>
         )}
         {children}
@@ -47,7 +47,7 @@ export function ConfirmDialog({ title, message, confirmLabel, onConfirm, onClose
     <Dialog title={title} onClose={onClose}>
       <p>{message}</p>
       <div className="dialog-actions">
-        <button onClick={onClose}>Vazgeç</button>
+        <button onClick={onClose}>Cancel</button>
         <button className="danger" onClick={() => { onConfirm(); onClose() }}>{confirmLabel}</button>
       </div>
     </Dialog>

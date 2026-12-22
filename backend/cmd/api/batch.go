@@ -37,12 +37,12 @@ func handleCreateBatch(store *eventStore) http.HandlerFunc {
 		}
 		if len(events) == 0 || len(events) > maxBatchSize {
 			writeError(w, http.StatusUnprocessableEntity,
-				fmt.Sprintf("pakette 1-%d olay olmalı", maxBatchSize))
+				fmt.Sprintf("batch must contain 1 to %d events", maxBatchSize))
 			return
 		}
 		for i := range events {
 			if err := validateEvent(events[i]); err != nil {
-				writeError(w, http.StatusUnprocessableEntity, fmt.Sprintf("%d. olay: %v", i+1, err))
+				writeError(w, http.StatusUnprocessableEntity, fmt.Sprintf("event %d: %v", i+1, err))
 				return
 			}
 			events[i].TraceID = validTraceID(events[i].TraceID)
@@ -52,7 +52,7 @@ func handleCreateBatch(store *eventStore) http.HandlerFunc {
 		}
 
 		if err := store.addBatch(r.Context(), events); err != nil {
-			serverError(w, "paket kaydedilemedi", err)
+			serverError(w, "could not save batch", err)
 			return
 		}
 		ingested.WithLabelValues("event").Add(float64(len(events)))

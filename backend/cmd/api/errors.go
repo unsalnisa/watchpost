@@ -87,7 +87,7 @@ func assignErrorGroups(ctx context.Context, tx pgx.Tx, events []Event) error {
 			info.Type = "error"
 		}
 		if info.Message == "" {
-			info.Message = "(mesaj yok)"
+			info.Message = "(no message)"
 		}
 		e.Error = &info
 
@@ -133,7 +133,6 @@ func assignErrorGroups(ctx context.Context, tx pgx.Tx, events []Event) error {
 			    last_seen    = GREATEST(g.last_seen, EXCLUDED.last_seen),
 			    last_message = CASE WHEN EXCLUDED.last_seen >= g.last_seen THEN EXCLUDED.last_message ELSE g.last_message END,
 			    last_stack   = CASE WHEN EXCLUDED.last_seen >= g.last_seen THEN EXCLUDED.last_stack ELSE g.last_stack END,
-			    -- Çözüldü denmişti ama sonra tekrar oldu: yeniden aç.
 			    resolved_at  = CASE WHEN EXCLUDED.last_seen > g.resolved_at THEN NULL ELSE g.resolved_at END
 			RETURNING id`,
 			g.key.service, g.key.fingerprint, g.last.Error.Type, g.title, g.last.Method, g.last.Endpoint,
@@ -176,7 +175,7 @@ func handleListErrors(store *eventStore) http.HandlerFunc {
 			"all":      "TRUE",
 		}[status]
 		if !ok {
-			writeError(w, http.StatusBadRequest, "status open, resolved veya all olmalı")
+			writeError(w, http.StatusBadRequest, "status must be open, resolved, or all")
 			return
 		}
 
@@ -184,7 +183,7 @@ func handleListErrors(store *eventStore) http.HandlerFunc {
 			WHERE `+filter+` AND ($1 = '' OR service = $1)
 			ORDER BY last_seen DESC LIMIT 100`, r.URL.Query().Get("service"))
 		if err != nil {
-			serverError(w, "hatalar listelenemedi", err)
+			serverError(w, "could not list errors", err)
 			return
 		}
 		defer rows.Close()
@@ -193,13 +192,13 @@ func handleListErrors(store *eventStore) http.HandlerFunc {
 		for rows.Next() {
 			var g ErrorGroup
 			if err := rows.Scan(g.fields()...); err != nil {
-				serverError(w, "hatalar listelenemedi", err)
+				serverError(w, "could not list errors", err)
 				return
 			}
 			groups = append(groups, g)
 		}
 		if err := rows.Err(); err != nil {
-			serverError(w, "hatalar listelenemedi", err)
+			serverError(w, "could not list errors", err)
 			return
 		}
 		writeJSON(w, http.StatusOK, groups)
@@ -228,11 +227,11 @@ func handleGetError(store *eventStore) http.HandlerFunc {
 			`SELECT `+errorGroupColumns+`, last_stack FROM error_groups WHERE id = $1`, id,
 		).Scan(append(resp.fields(), &resp.Stack)...)
 		if errors.Is(err, pgx.ErrNoRows) {
-			writeError(w, http.StatusNotFound, "hata grubu bulunamadı")
+			writeError(w, http.StatusNotFound, "error group not found")
 			return
 		}
 		if err != nil {
-			serverError(w, "hata okunamadı", err)
+			serverError(w, "could not read error", err)
 			return
 		}
 
@@ -240,7 +239,7 @@ func handleGetError(store *eventStore) http.HandlerFunc {
 			SELECT id, error_message, trace_id, occurred_at FROM events
 			WHERE error_group_id = $1 ORDER BY occurred_at DESC LIMIT 10`, id)
 		if err != nil {
-			serverError(w, "hata örnekleri okunamadı", err)
+			serverError(w, "could not read error occurrences", err)
 			return
 		}
 		defer rows.Close()
@@ -248,13 +247,13 @@ func handleGetError(store *eventStore) http.HandlerFunc {
 		for rows.Next() {
 			var o occurrence
 			if err := rows.Scan(&o.EventID, &o.Message, &o.TraceID, &o.Timestamp); err != nil {
-				serverError(w, "hata örnekleri okunamadı", err)
+				serverError(w, "could not read error occurrences", err)
 				return
 			}
 			resp.Recent = append(resp.Recent, o)
 		}
 		if err := rows.Err(); err != nil {
-			serverError(w, "hata örnekleri okunamadı", err)
+			serverError(w, "could not read error occurrences", err)
 			return
 		}
 		writeJSON(w, http.StatusOK, resp)
@@ -274,7 +273,7 @@ func handleUpdateError(store *eventStore) http.HandlerFunc {
 			return
 		}
 		if body.Status != "open" && body.Status != "resolved" {
-			writeError(w, http.StatusUnprocessableEntity, "status open veya resolved olmalı")
+			writeError(w, http.StatusUnprocessableEntity, "status must be open or resolved")
 			return
 		}
 
@@ -284,11 +283,11 @@ func handleUpdateError(store *eventStore) http.HandlerFunc {
 			WHERE id = $1 RETURNING `+errorGroupColumns, id, body.Status == "resolved",
 		).Scan(g.fields()...)
 		if errors.Is(err, pgx.ErrNoRows) {
-			writeError(w, http.StatusNotFound, "hata grubu bulunamadı")
+			writeError(w, http.StatusNotFound, "error group not found")
 			return
 		}
 		if err != nil {
-			serverError(w, "hata güncellenemedi", err)
+			serverError(w, "could not update error", err)
 			return
 		}
 		writeJSON(w, http.StatusOK, g)
@@ -298,7 +297,7 @@ func handleUpdateError(store *eventStore) http.HandlerFunc {
 func pathID(w http.ResponseWriter, r *http.Request) (int64, bool) {
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "id bir sayı olmalı")
+		writeError(w, http.StatusBadRequest, "id must be a number")
 		return 0, false
 	}
 	return id, true

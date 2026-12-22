@@ -54,6 +54,7 @@ button, .button { display: inline-flex; align-items: center; justify-content: ce
 button:hover, .button:hover { background: var(--hover); }
 button:active, .button:active { background: var(--grid); }
 button:disabled { opacity: 0.55; cursor: default; }
+input[type='search'] { width: 250px; }
 input::placeholder { color: var(--text-secondary); opacity: 1; }
 input:user-invalid { border-color: var(--critical); }
 .primary { background: var(--ink); border-color: var(--ink); color: var(--on-ink); font-weight: 500; }
@@ -285,7 +286,7 @@ th[aria-sort] { color: var(--text); }
   .situation { grid-template-columns: minmax(0, 1fr); padding: 18px 16px; }
   .panel, .chart { padding: 14px 16px; }
   .panel-header .row { width: 100%; }
-  .panel-header input { flex: 1 1 100%; }
+  .panel-header input[type='search'] { flex: 1 1 100%; width: auto; }
   .headline { font-size: 22px; }
   .detail-head { grid-template-columns: minmax(0, 1fr); }
   .detail-head .primary { width: 100%; }

@@ -17,7 +17,7 @@ func (s *eventStore) runRetention(ctx context.Context, keep time.Duration) {
 			`DELETE FROM spans WHERE start_time < $1`,
 		} {
 			if _, err := s.pool.Exec(ctx, stmt, cutoff); err != nil && ctx.Err() == nil {
-				log.Printf("eski veriler silinemedi: %v", err)
+				log.Printf("could not delete old data: %v", err)
 			}
 		}
 		select {

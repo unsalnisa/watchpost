@@ -31,9 +31,9 @@ func main() {
 		return
 	}
 
-	service := map[string]string{"shop": "magaza", "payment": "odeme"}[role]
+	service := map[string]string{"shop": "shop", "payment": "payment"}[role]
 	if service == "" {
-		log.Fatalf("bilinmeyen ROLE: %s", role)
+		log.Fatalf("unknown ROLE: %s", role)
 	}
 	client, err := watchpost.New(ctx, env("WATCHPOST_URL", "http://localhost:8080"), service)
 	if err != nil {
@@ -64,7 +64,7 @@ func main() {
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 	go func() {
-		slog.Info("servis başladı", "adres", srv.Addr)
+		slog.Info("service started", "address", srv.Addr)
 		if err := srv.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
 			log.Fatal(err)
 		}
@@ -74,9 +74,9 @@ func main() {
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 	defer cancel()
 	if err := srv.Shutdown(shutdownCtx); err != nil {
-		log.Printf("sunucu düzgün kapanamadı: %v", err)
+		log.Printf("server did not shut down cleanly: %v", err)
 	}
 	if err := client.Close(shutdownCtx); err != nil {
-		log.Printf("son kayıtlar gönderilemedi: %v", err)
+		log.Printf("could not send the last records: %v", err)
 	}
 }

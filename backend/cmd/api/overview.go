@@ -84,11 +84,11 @@ func handleOverview(store *eventStore) http.HandlerFunc {
 		}
 		var err error
 		if resp.Current, err = store.summary(r.Context(), service, "", now.Add(-window), now); err != nil {
-			serverError(w, "özet hesaplanamadı", err)
+			serverError(w, "could not calculate overview", err)
 			return
 		}
 		if resp.Previous, err = store.summary(r.Context(), service, "", now.Add(-2*window), now.Add(-window)); err != nil {
-			serverError(w, "özet hesaplanamadı", err)
+			serverError(w, "could not calculate overview", err)
 			return
 		}
 		err = store.pool.QueryRow(r.Context(), `
@@ -97,7 +97,7 @@ func handleOverview(store *eventStore) http.HandlerFunc {
 			        WHERE i.resolved_at IS NULL AND ($1 = '' OR a.service = $1))`, service,
 		).Scan(&resp.OpenErrors, &resp.FiringAlerts)
 		if err != nil {
-			serverError(w, "özet hesaplanamadı", err)
+			serverError(w, "could not calculate overview", err)
 			return
 		}
 		writeJSON(w, http.StatusOK, resp)
@@ -124,7 +124,7 @@ func handleTimeseries(store *eventStore) http.HandlerFunc {
 			  AND ($4 = '' OR service = $4) AND ($5 = '' OR endpoint = $5)
 			GROUP BY 1`, bucket, start, end.Add(bucket), q.Get("service"), q.Get("endpoint"))
 		if err != nil {
-			serverError(w, "grafik verisi okunamadı", err)
+			serverError(w, "could not read chart data", err)
 			return
 		}
 		found, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (Point, error) {
@@ -135,7 +135,7 @@ func handleTimeseries(store *eventStore) http.HandlerFunc {
 			return p, err
 		})
 		if err != nil {
-			serverError(w, "grafik verisi okunamadı", err)
+			serverError(w, "could not read chart data", err)
 			return
 		}
 		byTime := make(map[int64]Point, len(found))
@@ -160,12 +160,12 @@ func handleListServices(store *eventStore) http.HandlerFunc {
 			UNION SELECT service FROM spans WHERE start_time >= $1
 			ORDER BY 1`, time.Now().Add(-maxWindow))
 		if err != nil {
-			serverError(w, "servisler listelenemedi", err)
+			serverError(w, "could not list services", err)
 			return
 		}
 		services, err := pgx.CollectRows(rows, pgx.RowTo[string])
 		if err != nil {
-			serverError(w, "servisler listelenemedi", err)
+			serverError(w, "could not list services", err)
 			return
 		}
 		writeJSON(w, http.StatusOK, services)

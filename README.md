@@ -6,8 +6,6 @@ It runs with one Docker Compose command, ships with a Go SDK, and accepts traces
 
 ![Watchpost overview with a firing alert, request charts, and endpoint statistics](docs/images/overview.jpg)
 
-> The dashboard interface and the API's error messages are currently in Turkish.
-
 ## Contents
 
 - [Features](#features)
@@ -214,7 +212,7 @@ Use route patterns such as `/orders/{id}` for `endpoint`, not real paths. Otherw
 
 ## Alerts
 
-Create rules on the dashboard's alerts page (*Alarmlar*) or through the API:
+Create rules on the dashboard's **Alerts** page or through the API:
 
 ```bash
 curl -X POST http://localhost:8080/api/v1/alerts/rules \
@@ -243,7 +241,7 @@ Watchpost sends a `POST` request to the webhook when an alert starts and when it
 
 ```json
 {
-  "text": "…",
+  "text": "🚨 Firing: Checkout errors (orders/checkout) error rate = 11.2%, threshold 5%",
   "status": "firing",
   "rule": "Checkout errors",
   "service": "orders",

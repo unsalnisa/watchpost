@@ -20,8 +20,8 @@ func testMux() *http.ServeMux {
 	mux.HandleFunc("GET /products/{id}", func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("ok")) })
 	mux.HandleFunc("POST /checkout", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(502) })
 	mux.HandleFunc("POST /pay", func(w http.ResponseWriter, r *http.Request) {
-		CaptureError(r.Context(), errors.New("ilk"))
-		CaptureError(r.Context(), errors.New("ikinci"))
+		CaptureError(r.Context(), errors.New("first"))
+		CaptureError(r.Context(), errors.New("second"))
 		w.WriteHeader(500)
 	})
 	mux.HandleFunc("GET /panic", func(w http.ResponseWriter, r *http.Request) { panic("boom") })
@@ -61,7 +61,7 @@ func TestTracePropagation(t *testing.T) {
 	}))
 	outer.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("GET", "/", nil))
 	if a, b := <-traceIDs, <-traceIDs; a != b {
-		t.Errorf("trace servisler arasında koptu: %s != %s", a, b)
+		t.Errorf("trace broke between services: %s != %s", a, b)
 	}
 }
 
@@ -78,21 +78,21 @@ func TestLogHandler(t *testing.T) {
 	defer srv.Close()
 	c := newClient(t, srv.URL)
 	logger := slog.New(c.LogHandler(slog.DiscardHandler))
-	logger.Info("discard kapalı olduğu için gönderilmez")
+	logger.Info("not sent because discard is disabled")
 
 	logger = slog.New(c.LogHandler(slog.NewTextHandler(io.Discard, nil)))
-	ctx, span := c.StartSpan(context.Background(), "iş")
-	logger.With("a", 1).WithGroup("g").ErrorContext(ctx, "patladı", "hata", errors.New("x"))
+	ctx, span := c.StartSpan(context.Background(), "work")
+	logger.With("a", 1).WithGroup("g").ErrorContext(ctx, "failed", "error", errors.New("x"))
 	span.End()
 	c.Close(context.Background())
 
 	batch := <-got
 	if len(batch) != 1 {
-		t.Fatalf("%d log geldi", len(batch))
+		t.Fatalf("got %d logs", len(batch))
 	}
 	l := batch[0]
 	attrs := l["attributes"].(map[string]any)
-	if l["level"] != "error" || l["trace_id"] != span.SpanContext().TraceID().String() || attrs["a"] != 1.0 || attrs["g.hata"] != "x" {
+	if l["level"] != "error" || l["trace_id"] != span.SpanContext().TraceID().String() || attrs["a"] != 1.0 || attrs["g.error"] != "x" {
 		t.Errorf("%v", l)
 	}
 }
@@ -122,9 +122,9 @@ func TestRecordsRequests(t *testing.T) {
 	call("GET", "/products/42")
 	call("POST", "/checkout")
 	if !call("GET", "/panic") {
-		t.Error("SDK panic'i yuttu")
+		t.Error("SDK swallowed the panic")
 	}
-	call("GET", "/yok")
+	call("GET", "/missing")
 	call("POST", "/pay")
 
 	if err := c.Close(context.Background()); err != nil {
@@ -139,29 +139,29 @@ func TestRecordsRequests(t *testing.T) {
 		{"/products/{id}", 200, ""},
 		{"/checkout", 502, "http: 502 Bad Gateway"},
 		{"/panic", 500, "panic: boom"},
-		{"(bilinmeyen)", 404, ""},
-		{"/pay", 500, "error: ilk"},
+		{"(unknown)", 404, ""},
+		{"/pay", 500, "error: first"},
 	}
 	if len(batch) != len(want) {
-		t.Fatalf("%d olay geldi, %d bekleniyordu", len(batch), len(want))
+		t.Fatalf("got %d events, want %d", len(batch), len(want))
 	}
 	for i, w := range want {
 		if batch[i].Endpoint != w.endpoint || batch[i].StatusCode != w.status {
-			t.Errorf("olay %d: %+v, beklenen %+v", i, batch[i], w)
+			t.Errorf("event %d: %+v, want %+v", i, batch[i], w)
 		}
 		if len(batch[i].TraceID) != 32 {
-			t.Errorf("olay %d trace kimliği yok", i)
+			t.Errorf("event %d has no trace ID", i)
 		}
 		gotErr := ""
 		if e := batch[i].Error; e != nil {
 			gotErr = e.Type + ": " + e.Message
 		}
 		if gotErr != w.err {
-			t.Errorf("olay %d hatası: %q, beklenen %q", i, gotErr, w.err)
+			t.Errorf("event %d error: %q, want %q", i, gotErr, w.err)
 		}
 	}
 	if s := batch[2].Error.Stack; !strings.HasPrefix(s, "panic(") || !strings.Contains(s, "watchpost_test.go") {
-		t.Errorf("stack çöken satırı göstermiyor: %s", s)
+		t.Errorf("stack does not show the panicking line: %s", s)
 	}
 
 	CaptureError(context.Background(), errors.New("x"))
@@ -180,9 +180,9 @@ func TestNeverBlocksApp(t *testing.T) {
 		h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("GET", "/products/1", nil))
 	}
 	if d := time.Since(start); d > time.Second {
-		t.Errorf("uygulama bekletildi: %v", d)
+		t.Errorf("application was blocked: %v", d)
 	}
 	if c.Dropped() == 0 {
-		t.Error("kutu taştığı halde olay atılmadı")
+		t.Error("queue overflowed but no event was dropped")
 	}
 }

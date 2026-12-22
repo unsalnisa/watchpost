@@ -15,29 +15,29 @@ import (
 var (
 	requestDuration = promauto.NewHistogramVec(prometheus.HistogramOpts{
 		Name:    "watchpost_http_request_duration_seconds",
-		Help:    "API isteklerinin süresi.",
+		Help:    "Duration of API requests.",
 		Buckets: prometheus.DefBuckets,
 	}, []string{"method", "route", "status"})
 
 	ingested = promauto.NewCounterVec(prometheus.CounterOpts{
 		Name: "watchpost_ingested_total",
-		Help: "Kabul edilen telemetri kayıtları.",
+		Help: "Accepted telemetry records.",
 	}, []string{"kind"})
 
 	cacheResults = promauto.NewCounterVec(prometheus.CounterOpts{
 		Name: "watchpost_cache_requests_total",
-		Help: "Önbellek sonuçları.",
+		Help: "Cache lookups by result.",
 	}, []string{"result"})
 )
 
 func registerPoolMetrics(pool *pgxpool.Pool) {
 	promauto.NewGaugeFunc(prometheus.GaugeOpts{
 		Name: "watchpost_db_connections_in_use",
-		Help: "Kullanımdaki veritabanı bağlantıları.",
+		Help: "Database connections in use.",
 	}, func() float64 { return float64(pool.Stat().AcquiredConns()) })
 	promauto.NewGaugeFunc(prometheus.GaugeOpts{
 		Name: "watchpost_db_connections_max",
-		Help: "En fazla veritabanı bağlantısı.",
+		Help: "Maximum database connections.",
 	}, func() float64 { return float64(pool.Stat().MaxConns()) })
 }
 

@@ -145,7 +145,7 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
   const response = await fetch(url, init)
   if (!response.ok) {
     const body = await response.json().catch(() => null)
-    throw new Error(body?.error ?? `Sunucu ${response.status} döndürdü`)
+    throw new Error(body?.error ?? `The server returned ${response.status}`)
   }
   return response.status === 204 ? (undefined as T) : response.json()
 }

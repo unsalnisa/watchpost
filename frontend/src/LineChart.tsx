@@ -160,25 +160,25 @@ export function LineChart({ title, value, note, bands = [], times, series, forma
             )}
           </svg>
         )}
-        {!hasData && <p className="chart-empty muted">Bu aralıkta veri yok</p>}
+        {!hasData && <p className="chart-empty muted">No data in this range</p>}
         {pointed && index !== null && times[index] && (
           <div className="tooltip" role="status" style={x(index) > width / 2 ? { right: width - x(index) + 12 } : { left: x(index) + 12 }}>
             <strong>{formatDateTime(times[index])}</strong>
             {series.map((s) => (
               <span key={s.label}>
                 <span className="line-key" style={{ background: s.color }} />
-                {s.label}: <b>{s.values[index] == null ? 'veri yok' : format(s.values[index]!)}</b>
+                {s.label}: <b>{s.values[index] == null ? 'no data' : format(s.values[index]!)}</b>
               </span>
             ))}
           </div>
         )}
       </div>
-      {visibleBands.length > 0 && <p className="band-note small muted"><span className="band-key" />Alarmın çaldığı aralık</p>}
+      {visibleBands.length > 0 && <p className="band-note small muted"><span className="band-key" />Alert was firing</p>}
       <details>
-        <summary>Tablo olarak göster</summary>
+        <summary>Show as table</summary>
         <div className="table-scroll chart-table">
           <table>
-            <thead><tr><th>Zaman</th>{series.map((s) => <th key={s.label} className="num">{s.label}</th>)}</tr></thead>
+            <thead><tr><th>Time</th>{series.map((s) => <th key={s.label} className="num">{s.label}</th>)}</tr></thead>
             <tbody>
               {times.map((t, i) => (
                 <tr key={t}>

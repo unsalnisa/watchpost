@@ -8,12 +8,12 @@ const LIMIT = 200
 
 const levels = {
   debug: { label: 'Debug', tone: 'neutral' },
-  info: { label: 'Bilgi', tone: 'neutral' },
-  warn: { label: 'Uyarı', tone: 'warning' },
-  error: { label: 'Hata', tone: 'critical' },
+  info: { label: 'Info', tone: 'neutral' },
+  warn: { label: 'Warning', tone: 'warning' },
+  error: { label: 'Error', tone: 'critical' },
 } as const
 
-const levelOptions = [['', 'Tümü'], ['error', 'Hata'], ['warn', 'Uyarı'], ['info', 'Bilgi'], ['debug', 'Debug']] as const
+const levelOptions = [['', 'All'], ['error', 'Error'], ['warn', 'Warning'], ['info', 'Info'], ['debug', 'Debug']] as const
 
 export function LogsPage({ route, scope }: PageProps) {
   const level = levelOptions.find(([value]) => value === route.params.level)?.[0] ?? ''
@@ -32,21 +32,21 @@ export function LogsPage({ route, scope }: PageProps) {
 
   return (
     <Panel
-      title="Kayıtlar"
+      title="Entries"
       action={
         <div className="row">
-          <input type="search" placeholder="Mesajda ara" aria-label="Mesajda ara" value={text} onChange={(e) => setText(e.target.value)} />
-          <Segmented label="Seviye" value={level} options={levelOptions}
+          <input type="search" placeholder="Search messages" aria-label="Search messages" value={text} onChange={(e) => setText(e.target.value)} />
+          <Segmented label="Level" value={level} options={levelOptions}
             onChange={(value) => { window.location.hash = link('logs', '', { ...scope, q: text, level: value }) }} />
         </div>
       }
     >
       <Loaded state={logs} isEmpty={(d) => d.length === 0}
-        empty={query || level ? <>Bu filtreyle eşleşen kayıt yok. <a href={link('logs', '', { ...scope })}>Filtreleri temizle</a></> : 'Bu aralıkta kayıt yok.'}>
+        empty={query || level ? <>No logs match this filter. <a href={link('logs', '', { ...scope })}>Clear filters</a></> : 'No logs in this range.'}>
         {(entries) => (
           <>
             <LogTable logs={entries} query={query} traceLink={(id) => link('traces', id, { ...scope })} />
-            {entries.length === LIMIT && <p className="muted small table-note">En yeni {LIMIT} kayıt gösteriliyor. Daha eskisi için arama yap veya filtrele.</p>}
+            {entries.length === LIMIT && <p className="muted small table-note">Showing the newest {LIMIT} entries. Search or filter to find older ones.</p>}
           </>
         )}
       </Loaded>
@@ -59,7 +59,7 @@ export function LogTable({ logs, query = '', traceLink }: { logs: LogEntry[]; qu
   return (
     <div className="table-scroll">
       <table className="logs">
-        <thead><tr><th>Zaman</th><th>Seviye</th><th>Servis</th><th>Mesaj</th>{traceLink && <th>İz</th>}</tr></thead>
+        <thead><tr><th>Time</th><th>Level</th><th>Service</th><th>Message</th>{traceLink && <th>Trace</th>}</tr></thead>
         <tbody>
           {logs.map((l) => {
             const level = levels[l.level as keyof typeof levels] ?? levels.info
@@ -76,7 +76,7 @@ export function LogTable({ logs, query = '', traceLink }: { logs: LogEntry[]; qu
                       ? <button className="plain" aria-expanded={open === l.id} onClick={() => setOpen(open === l.id ? null : l.id)}>{message}</button>
                       : message}
                   </td>
-                  {traceLink && <td className="nowrap">{l.trace_id && <a href={traceLink(l.trace_id)} aria-label={`${l.message}: isteği incele`}>İncele</a>}</td>}
+                  {traceLink && <td className="nowrap">{l.trace_id && <a href={traceLink(l.trace_id)} aria-label={`${l.message}: view request`}>View</a>}</td>}
                 </tr>
                 {open === l.id && <tr className="expanded"><td colSpan={traceLink ? 5 : 4}><Attributes values={l.attributes} /></td></tr>}
               </Fragment>

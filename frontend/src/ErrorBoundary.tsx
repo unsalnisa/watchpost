@@ -11,7 +11,7 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, { failed: 
     if (!this.state.failed) return this.props.children
     return (
       <p className="notice" role="alert">
-        Bu sayfa gösterilirken bir sorun oluştu. <button onClick={() => this.setState({ failed: false })}>Tekrar dene</button>
+        Something went wrong while showing this page. <button onClick={() => this.setState({ failed: false })}>Try again</button>
       </p>
     )
   }

@@ -19,14 +19,14 @@ var migrationFiles embed.FS
 func Connect(ctx context.Context, url string) (*pgxpool.Pool, error) {
 	pool, err := pgxpool.New(ctx, url)
 	if err != nil {
-		return nil, fmt.Errorf("havuz oluşturulamadı: %w", err)
+		return nil, fmt.Errorf("could not create connection pool: %w", err)
 	}
 
 	pingCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	if err := pool.Ping(pingCtx); err != nil {
 		pool.Close()
-		return nil, fmt.Errorf("veritabanına ulaşılamadı: %w", err)
+		return nil, fmt.Errorf("could not reach database: %w", err)
 	}
 	return pool, nil
 }
@@ -38,7 +38,7 @@ func Migrate(ctx context.Context, pool *pgxpool.Pool) error {
 			applied_at TIMESTAMPTZ NOT NULL DEFAULT now()
 		)`)
 	if err != nil {
-		return fmt.Errorf("schema_migrations oluşturulamadı: %w", err)
+		return fmt.Errorf("could not create schema_migrations: %w", err)
 	}
 
 	entries, err := fs.ReadDir(migrationFiles, "migrations")
@@ -74,9 +74,9 @@ func Migrate(ctx context.Context, pool *pgxpool.Pool) error {
 			return err
 		})
 		if err != nil {
-			return fmt.Errorf("migration %s başarısız: %w", version, err)
+			return fmt.Errorf("migration %s failed: %w", version, err)
 		}
-		log.Printf("migration uygulandı: %s", version)
+		log.Printf("migration applied: %s", version)
 	}
 	return nil
 }

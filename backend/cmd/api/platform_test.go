@@ -24,11 +24,11 @@ func TestAlertBreached(t *testing.T) {
 		sum  Summary
 		want bool
 	}{
-		{"hata oranı sınırı aştı", AlertRule{Metric: "error_rate", Operator: "gt", Threshold: 5}, sum, true},
-		{"sınıra eşit alarm değildir", AlertRule{Metric: "error_rate", Operator: "gt", Threshold: 20}, sum, false},
-		{"p95 sınırı aştı", AlertRule{Metric: "p95_ms", Operator: "gt", Threshold: 500}, sum, true},
-		{"yetersiz istek", AlertRule{Metric: "error_rate", Operator: "gt", Threshold: 5, MinRequests: 101}, sum, false},
-		{"veri yokken lt çalmaz", AlertRule{Metric: "p95_ms", Operator: "lt", Threshold: 5}, Summary{}, false},
+		{"error rate over threshold", AlertRule{Metric: "error_rate", Operator: "gt", Threshold: 5}, sum, true},
+		{"equal to threshold does not fire", AlertRule{Metric: "error_rate", Operator: "gt", Threshold: 20}, sum, false},
+		{"p95 over threshold", AlertRule{Metric: "p95_ms", Operator: "gt", Threshold: 500}, sum, true},
+		{"too few requests", AlertRule{Metric: "error_rate", Operator: "gt", Threshold: 5, MinRequests: 101}, sum, false},
+		{"lt does not fire without data", AlertRule{Metric: "p95_ms", Operator: "lt", Threshold: 5}, Summary{}, false},
 		{"trafik kesildi", AlertRule{Metric: "request_count", Operator: "lt", Threshold: 1, MinRequests: 10}, Summary{}, true},
 	}
 	for _, tt := range tests {
@@ -43,7 +43,7 @@ func TestConvertSpans(t *testing.T) {
 	id16, id8 := make([]byte, 16), make([]byte, 8)
 	id16[0], id8[0] = 1, 2
 	req := &collectorpb.ExportTraceServiceRequest{ResourceSpans: []*tracepb.ResourceSpans{{
-		Resource: &resourcepb.Resource{Attributes: []*commonpb.KeyValue{stringAttr("service.name", "magaza")}},
+		Resource: &resourcepb.Resource{Attributes: []*commonpb.KeyValue{stringAttr("service.name", "shop")}},
 		ScopeSpans: []*tracepb.ScopeSpans{{Spans: []*tracepb.Span{
 			{TraceId: id16, SpanId: id8, Name: "SELECT", Kind: tracepb.Span_SPAN_KIND_CLIENT,
 				StartTimeUnixNano: start, EndTimeUnixNano: start + 1_500_000,
@@ -55,14 +55,14 @@ func TestConvertSpans(t *testing.T) {
 	}}}
 	spans, rejected := convertSpans(req)
 	if len(spans) != 1 || rejected != 1 {
-		t.Fatalf("%d span, %d ret", len(spans), rejected)
+		t.Fatalf("%d spans, %d rejected", len(spans), rejected)
 	}
 	s := spans[0]
-	if s.Service != "magaza" || s.DurationMs != 1.5 || !s.IsError || s.Kind != "client" || s.QueryText != "SELECT 1" {
-		t.Errorf("beklenmeyen span: %+v", s)
+	if s.Service != "shop" || s.DurationMs != 1.5 || !s.IsError || s.Kind != "client" || s.QueryText != "SELECT 1" {
+		t.Errorf("unexpected span: %+v", s)
 	}
 	if string(s.Attributes) == "{}" {
-		t.Error("NaN yüzünden öznitelikler kayboldu")
+		t.Error("attributes lost because of NaN")
 	}
 }
 
@@ -75,7 +75,7 @@ func TestLogNormalize(t *testing.T) {
 		t.Errorf("%+v %s", l, l.Attributes)
 	}
 	if (&LogEntry{Service: "a", Level: "fatal"}).normalize() == nil {
-		t.Error("bilinmeyen seviye kabul edildi")
+		t.Error("unknown level accepted")
 	}
 }
 
@@ -84,7 +84,7 @@ func TestBucketFor(t *testing.T) {
 		15 * time.Minute: 10 * time.Second, time.Hour: time.Minute, 24 * time.Hour: 30 * time.Minute, maxWindow: 2 * time.Hour,
 	} {
 		if got := bucketFor(window); got != want {
-			t.Errorf("%v -> %v, beklenen %v", window, got, want)
+			t.Errorf("%v -> %v, want %v", window, got, want)
 		}
 	}
 }

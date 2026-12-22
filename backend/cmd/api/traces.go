@@ -159,14 +159,14 @@ func handleOTLPTraces(store *eventStore) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		mediaType, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
 		if mediaType != "application/x-protobuf" {
-			writeError(w, http.StatusUnsupportedMediaType, "yalnızca OTLP application/x-protobuf desteklenir")
+			writeError(w, http.StatusUnsupportedMediaType, "only OTLP application/x-protobuf is supported")
 			return
 		}
 		var body io.Reader = http.MaxBytesReader(w, r.Body, maxTracePayload)
 		if r.Header.Get("Content-Encoding") == "gzip" {
 			gz, err := gzip.NewReader(body)
 			if err != nil {
-				writeError(w, http.StatusBadRequest, "gzip açılamadı")
+				writeError(w, http.StatusBadRequest, "could not decompress gzip")
 				return
 			}
 			defer gz.Close()
@@ -174,22 +174,22 @@ func handleOTLPTraces(store *eventStore) http.HandlerFunc {
 		}
 		raw, err := io.ReadAll(io.LimitReader(body, maxTracePayload+1))
 		if err != nil {
-			writeError(w, http.StatusBadRequest, "istek okunamadı")
+			writeError(w, http.StatusBadRequest, "could not read request")
 			return
 		}
 		if len(raw) > maxTracePayload {
-			writeError(w, http.StatusRequestEntityTooLarge, "istek çok büyük")
+			writeError(w, http.StatusRequestEntityTooLarge, "request too large")
 			return
 		}
 		var req collectorpb.ExportTraceServiceRequest
 		if err := proto.Unmarshal(raw, &req); err != nil {
-			writeError(w, http.StatusBadRequest, "geçersiz OTLP verisi")
+			writeError(w, http.StatusBadRequest, "invalid OTLP data")
 			return
 		}
 
 		spans, rejected := convertSpans(&req)
 		if err := store.addSpans(r.Context(), spans); err != nil {
-			serverError(w, "trace kaydedilemedi", err)
+			serverError(w, "could not save trace", err)
 			return
 		}
 		ingested.WithLabelValues("span").Add(float64(len(spans)))
@@ -197,12 +197,12 @@ func handleOTLPTraces(store *eventStore) http.HandlerFunc {
 		resp := &collectorpb.ExportTraceServiceResponse{}
 		if rejected > 0 {
 			resp.PartialSuccess = &collectorpb.ExportTracePartialSuccess{
-				RejectedSpans: rejected, ErrorMessage: "geçersiz kimlik veya zaman",
+				RejectedSpans: rejected, ErrorMessage: "invalid ID or timestamp",
 			}
 		}
 		out, err := proto.Marshal(resp)
 		if err != nil {
-			serverError(w, "yanıt oluşturulamadı", err)
+			serverError(w, "could not build response", err)
 			return
 		}
 		w.Header().Set("Content-Type", "application/x-protobuf")
@@ -225,7 +225,7 @@ func handleListTraces(store *eventStore) http.HandlerFunc {
 		if s := q.Get("min_ms"); s != "" {
 			v, err := strconv.ParseFloat(s, 64)
 			if err != nil || v < 0 || math.IsNaN(v) {
-				writeError(w, http.StatusBadRequest, "min_ms geçersiz")
+				writeError(w, http.StatusBadRequest, "invalid min_ms")
 				return
 			}
 			minMs = v
@@ -248,7 +248,7 @@ func handleListTraces(store *eventStore) http.HandlerFunc {
 			ORDER BY `+order+` LIMIT $5`,
 			time.Now().Add(-window), q.Get("service"), minMs, q.Get("errors") == "true", limit)
 		if err != nil {
-			serverError(w, "trace'ler listelenemedi", err)
+			serverError(w, "could not list traces", err)
 			return
 		}
 		traces, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (TraceSummary, error) {
@@ -258,7 +258,7 @@ func handleListTraces(store *eventStore) http.HandlerFunc {
 			return t, err
 		})
 		if err != nil {
-			serverError(w, "trace'ler listelenemedi", err)
+			serverError(w, "could not list traces", err)
 			return
 		}
 		writeJSON(w, http.StatusOK, traces)
@@ -269,7 +269,7 @@ func handleGetTrace(store *eventStore) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id := validTraceID(r.PathValue("id"))
 		if id == "" {
-			writeError(w, http.StatusBadRequest, "geçersiz trace kimliği")
+			writeError(w, http.StatusBadRequest, "invalid trace ID")
 			return
 		}
 		rows, err := store.pool.Query(r.Context(), `
@@ -277,7 +277,7 @@ func handleGetTrace(store *eventStore) http.HandlerFunc {
 			       is_error, status_message, query_text, attributes
 			FROM spans WHERE trace_id = $1 ORDER BY start_time, span_id LIMIT 2000`, id)
 		if err != nil {
-			serverError(w, "trace okunamadı", err)
+			serverError(w, "could not read trace", err)
 			return
 		}
 		spans, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (Span, error) {
@@ -287,11 +287,11 @@ func handleGetTrace(store *eventStore) http.HandlerFunc {
 			return s, err
 		})
 		if err != nil {
-			serverError(w, "trace okunamadı", err)
+			serverError(w, "could not read trace", err)
 			return
 		}
 		if len(spans) == 0 {
-			writeError(w, http.StatusNotFound, "trace bulunamadı")
+			writeError(w, http.StatusNotFound, "trace not found")
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"trace_id": id, "spans": spans})
@@ -313,7 +313,7 @@ func handleListQueries(store *eventStore) http.HandlerFunc {
 			GROUP BY service, query_text
 			ORDER BY 6 DESC LIMIT 50`, time.Now().Add(-window), r.URL.Query().Get("service"))
 		if err != nil {
-			serverError(w, "sorgular listelenemedi", err)
+			serverError(w, "could not list queries", err)
 			return
 		}
 		queries, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (QueryStats, error) {
@@ -323,7 +323,7 @@ func handleListQueries(store *eventStore) http.HandlerFunc {
 			return q, err
 		})
 		if err != nil {
-			serverError(w, "sorgular listelenemedi", err)
+			serverError(w, "could not list queries", err)
 			return
 		}
 		writeJSON(w, http.StatusOK, queries)

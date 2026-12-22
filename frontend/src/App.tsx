@@ -15,19 +15,19 @@ import { Toasts } from './toast'
 import { Segmented } from './ui'
 
 const pages = {
-  overview: { label: 'Genel bakış', short: 'Genel', component: OverviewPage },
-  errors: { label: 'Hatalar', short: 'Hatalar', component: ErrorsPage },
-  traces: { label: 'İzler', short: 'İzler', component: TracesPage },
-  queries: { label: 'Veritabanı', short: 'Sorgular', component: QueriesPage },
-  logs: { label: 'Loglar', short: 'Loglar', component: LogsPage },
-  alerts: { label: 'Alarmlar', short: 'Alarmlar', component: AlertsPage },
+  overview: { label: 'Overview', short: 'Overview', component: OverviewPage },
+  errors: { label: 'Errors', short: 'Errors', component: ErrorsPage },
+  traces: { label: 'Traces', short: 'Traces', component: TracesPage },
+  queries: { label: 'Database', short: 'Queries', component: QueriesPage },
+  logs: { label: 'Logs', short: 'Logs', component: LogsPage },
+  alerts: { label: 'Alerts', short: 'Alerts', component: AlertsPage },
 } satisfies Record<string, { label: string; short: string; component: (props: PageProps) => React.ReactNode }>
 
 type PageKey = keyof typeof pages
 
 const pageKeys = Object.keys(pages) as PageKey[]
-const windows = [['15m', '15 dk'], ['1h', '1 saat'], ['24h', '24 saat'], ['168h', '7 gün']] as const
-const themes = [['system', 'Sistem'], ['light', 'Açık'], ['dark', 'Koyu']] as const
+const windows = [['15m', '15 min'], ['1h', '1 hour'], ['24h', '24 hours'], ['168h', '7 days']] as const
+const themes = [['system', 'System'], ['light', 'Light'], ['dark', 'Dark']] as const
 const shortcut = /Mac|iPhone|iPad/.test(navigator.userAgent) ? '⌘K' : 'Ctrl K'
 
 export function App() {
@@ -76,13 +76,13 @@ export function App() {
 
   return (
     <div className="layout">
-      <button className="skip" onClick={() => main.current?.focus()}>İçeriğe geç</button>
+      <button className="skip" onClick={() => main.current?.focus()}>Skip to content</button>
       <div className="sidebar">
         <a className="brand" href={link('overview', '', scope)}><Eye alarmed={firing > 0} />Watchpost</a>
         <button className="search-button" onClick={() => setSearching(true)}>
-          <Icon name="search" /><span>Ara veya git</span><kbd>{shortcut}</kbd>
+          <Icon name="search" /><span>Search or jump to</span><kbd>{shortcut}</kbd>
         </button>
-        <nav aria-label="Ana menü">
+        <nav aria-label="Main menu">
           <ul>
             {pageKeys.map((key) => (
               <li key={key}>
@@ -97,7 +97,7 @@ export function App() {
           </ul>
         </nav>
         <label className="theme">
-          <span>Tema</span>
+          <span>Theme</span>
           <select value={theme} onChange={(e) => setTheme(e.target.value as Theme)}>
             {themes.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
           </select>
@@ -107,17 +107,17 @@ export function App() {
         <header className="toolbar">
           <h1>{pages[pageKey].label}</h1>
           <button className="live" aria-pressed={paused} onClick={() => setPaused(!paused)}
-            title={paused ? 'Otomatik yenilemeyi sürdür' : 'Otomatik yenilemeyi duraklat'}>
-            <Icon name={paused ? 'play' : 'pause'} />{paused ? 'Duraklatıldı' : 'Canlı'}
+            title={paused ? 'Resume live updates' : 'Pause live updates'}>
+            <Icon name={paused ? 'play' : 'pause'} />{paused ? 'Paused' : 'Live'}
           </button>
           <label>
-            <span className="visually-hidden">Servis</span>
+            <span className="visually-hidden">Service</span>
             <select value={scope.service} onChange={(e) => setScope({ service: e.target.value })}>
-              <option value="">Tüm servisler</option>
+              <option value="">All services</option>
               {known.map((s) => <option key={s}>{s}</option>)}
             </select>
           </label>
-          <Segmented label="Zaman aralığı" value={scope.window} options={windows} onChange={(value) => setScope({ window: value })} />
+          <Segmented label="Time range" value={scope.window} options={windows} onChange={(value) => setScope({ window: value })} />
         </header>
         <ErrorBoundary key={`${pageKey}/${route.id}`}><Page route={route} scope={scope} /></ErrorBoundary>
       </main>

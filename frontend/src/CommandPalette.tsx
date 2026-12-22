@@ -10,7 +10,7 @@ interface Command {
   href: string
 }
 
-const fold = (text: string) => text.toLocaleLowerCase('tr')
+const fold = (text: string) => text.toLowerCase()
 
 export function CommandPalette({ scope, services, pages, onClose }: {
   scope: Scope
@@ -27,21 +27,21 @@ export function CommandPalette({ scope, services, pages, onClose }: {
   const query = text.trim()
 
   const all: Command[] = [
-    ...pages.map((p) => ({ group: 'Sayfa', label: p.label, href: link(p.key, '', { ...scope }) })),
-    ...services.map((s) => ({ group: 'Servis', label: s, href: link('overview', '', { ...scope, service: s }) })),
+    ...pages.map((p) => ({ group: 'Page', label: p.label, href: link(p.key, '', { ...scope }) })),
+    ...services.map((s) => ({ group: 'Service', label: s, href: link('overview', '', { ...scope, service: s }) })),
     ...(stats.data?.endpoints ?? []).map((e) => ({
       group: 'Endpoint', label: e.endpoint, detail: e.service,
       href: link('overview', '', { ...scope, service: e.service, endpoint: e.endpoint }),
     })),
     ...(errors.data ?? []).map((e) => ({
-      group: 'Hata', label: e.title, detail: e.service, href: link('errors', String(e.id), { ...scope }),
+      group: 'Error', label: e.title, detail: e.service, href: link('errors', String(e.id), { ...scope }),
     })),
   ]
   const matches = all.filter((c) => fold(`${c.group} ${c.label} ${c.detail ?? ''}`).includes(fold(query))).slice(0, 30)
   if (/^[0-9a-f]{32}$/i.test(query)) {
-    matches.unshift({ group: 'İz', label: query, href: link('traces', query.toLowerCase(), { ...scope }) })
+    matches.unshift({ group: 'Trace', label: query, href: link('traces', query.toLowerCase(), { ...scope }) })
   } else if (query) {
-    matches.push({ group: 'Log', label: `Loglarda ara: ${query}`, href: link('logs', '', { ...scope, q: query }) })
+    matches.push({ group: 'Log', label: `Search logs for: ${query}`, href: link('logs', '', { ...scope, q: query }) })
   }
   const index = Math.min(selected, matches.length - 1)
 
@@ -64,13 +64,13 @@ export function CommandPalette({ scope, services, pages, onClose }: {
   }
 
   return (
-    <Dialog title="Ara veya git" className="palette" hideHeader onClose={onClose}>
+    <Dialog title="Search or jump to" className="palette" hideHeader onClose={onClose}>
       <input
         role="combobox" aria-expanded="true" aria-controls={id} aria-activedescendant={matches.length ? `${id}-${index}` : undefined}
-        aria-label="Ara veya git" placeholder="Sayfa, servis, endpoint, hata veya iz numarası" value={text} onKeyDown={onKey}
+        aria-label="Search or jump to" placeholder="Page, service, endpoint, error, or trace ID" value={text} onKeyDown={onKey}
         onChange={(e) => { setText(e.target.value); setSelected(0) }}
       />
-      <ul id={id} ref={list} role="listbox" aria-label="Sonuçlar">
+      <ul id={id} ref={list} role="listbox" aria-label="Results">
         {matches.map((c, i) => (
           <li key={c.href + c.group} id={`${id}-${i}`} role="option" aria-selected={i === index}
             onPointerMove={() => setSelected(i)} onClick={() => open(c)}>

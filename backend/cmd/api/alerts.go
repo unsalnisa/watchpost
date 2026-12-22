@@ -95,13 +95,13 @@ func (a AlertRule) breached(s Summary) (float64, bool) {
 }
 
 func (n notification) text() string {
-	units := map[string]string{"error_rate": "%", "p95_ms": " ms", "p99_ms": " ms", "request_count": " istek"}
-	names := map[string]string{"error_rate": "hata oranı", "p95_ms": "p95", "p99_ms": "p99", "request_count": "istek sayısı"}
-	state := "✅ Düzeldi"
+	units := map[string]string{"error_rate": "%", "p95_ms": " ms", "p99_ms": " ms", "request_count": " requests"}
+	names := map[string]string{"error_rate": "error rate", "p95_ms": "p95", "p99_ms": "p99", "request_count": "request count"}
+	state := "✅ Resolved"
 	if n.firing {
-		state = "🚨 Alarm"
+		state = "🚨 Firing"
 	}
-	return fmt.Sprintf("%s: %s (%s%s) %s = %g%s, sınır %g%s", state, n.rule.Name, n.rule.Service, n.rule.Endpoint,
+	return fmt.Sprintf("%s: %s (%s%s) %s = %g%s, threshold %g%s", state, n.rule.Name, n.rule.Service, n.rule.Endpoint,
 		names[n.rule.Metric], n.value, units[n.rule.Metric], n.rule.Threshold, units[n.rule.Metric])
 }
 
@@ -172,24 +172,24 @@ func (s *eventStore) notify(ctx context.Context, client *http.Client, n notifica
 		"endpoint": n.rule.Endpoint, "metric": n.rule.Metric, "value": n.value, "threshold": n.rule.Threshold,
 	})
 	if err != nil {
-		log.Printf("bildirim hazırlanamadı: %v", err)
+		log.Printf("could not build notification: %v", err)
 		return
 	}
 	message := ""
 	if err := postWebhook(ctx, client, n.rule.webhookURL, body); err != nil {
 		message = err.Error()
-		log.Printf("bildirim gönderilemedi (kural %d): %s", n.rule.ID, message)
+		log.Printf("could not send notification (rule %d): %s", n.rule.ID, message)
 	}
 	if _, err := s.pool.Exec(ctx, `UPDATE alert_incidents SET notify_error = $2 WHERE id = $1`,
 		n.incidentID, message); err != nil {
-		log.Printf("bildirim sonucu kaydedilemedi: %v", err)
+		log.Printf("could not record notification result: %v", err)
 	}
 }
 
 func postWebhook(ctx context.Context, client *http.Client, target string, body []byte) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, target, bytes.NewReader(body))
 	if err != nil {
-		return errors.New("webhook adresi geçersiz")
+		return errors.New("invalid webhook URL")
 	}
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := client.Do(req)
@@ -202,7 +202,7 @@ func postWebhook(ctx context.Context, client *http.Client, target string, body [
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode >= 300 {
-		return fmt.Errorf("webhook %d döndürdü", resp.StatusCode)
+		return fmt.Errorf("webhook returned %d", resp.StatusCode)
 	}
 	return nil
 }
@@ -214,7 +214,7 @@ func (s *eventStore) runAlerts(ctx context.Context, interval time.Duration) {
 	for {
 		pending, err := s.evaluateAlerts(ctx)
 		if err != nil && ctx.Err() == nil {
-			log.Printf("alarmlar değerlendirilemedi: %v", err)
+			log.Printf("could not evaluate alerts: %v", err)
 		}
 		for _, n := range pending {
 			s.notify(ctx, client, n)
@@ -231,12 +231,12 @@ func handleListAlertRules(store *eventStore) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		rows, err := store.pool.Query(r.Context(), `SELECT `+alertRuleColumns+` FROM alert_rules r ORDER BY r.id`)
 		if err != nil {
-			serverError(w, "kurallar listelenemedi", err)
+			serverError(w, "could not list rules", err)
 			return
 		}
 		rules, err := pgx.CollectRows(rows, scanAlertRule)
 		if err != nil {
-			serverError(w, "kurallar listelenemedi", err)
+			serverError(w, "could not list rules", err)
 			return
 		}
 		writeJSON(w, http.StatusOK, rules)
@@ -268,24 +268,24 @@ func (in *alertRuleInput) validate() error {
 	}
 	switch {
 	case in.Name == "" || len(in.Name) > 200:
-		return errors.New("name zorunlu (en fazla 200 karakter)")
+		return errors.New("name is required (at most 200 characters)")
 	case in.Service == "":
-		return errors.New("service zorunlu")
+		return errors.New("service is required")
 	case in.Metric != "error_rate" && in.Metric != "p95_ms" && in.Metric != "p99_ms" && in.Metric != "request_count":
-		return errors.New("metric error_rate, p95_ms, p99_ms veya request_count olmalı")
+		return errors.New("metric must be error_rate, p95_ms, p99_ms, or request_count")
 	case in.Operator != "gt" && in.Operator != "lt":
-		return errors.New("operator gt veya lt olmalı")
+		return errors.New("operator must be gt or lt")
 	case in.Threshold < 0 || math.IsInf(in.Threshold, 0):
-		return errors.New("threshold negatif olamaz")
+		return errors.New("threshold must not be negative")
 	case in.WindowSeconds < 60 || in.WindowSeconds > 86400:
-		return errors.New("window_seconds 60-86400 arasında olmalı")
+		return errors.New("window_seconds must be between 60 and 86400")
 	case *in.MinRequests < 0 || *in.MinRequests > math.MaxInt32:
-		return errors.New("min_requests geçersiz")
+		return errors.New("invalid min_requests")
 	}
 	if in.WebhookURL != "" {
 		u, err := url.Parse(in.WebhookURL)
 		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-			return errors.New("webhook_url http veya https adresi olmalı")
+			return errors.New("webhook_url must be an http or https URL")
 		}
 	}
 	return nil
@@ -317,12 +317,12 @@ func handleCreateAlertRule(store *eventStore) http.HandlerFunc {
 			in.Name, in.Service, in.Endpoint, in.Metric, in.Operator, in.Threshold,
 			in.WindowSeconds, *in.MinRequests, in.WebhookURL).Scan(&id)
 		if err != nil {
-			serverError(w, "kural oluşturulamadı", err)
+			serverError(w, "could not create rule", err)
 			return
 		}
 		rule, err := store.alertRule(r.Context(), id)
 		if err != nil {
-			serverError(w, "kural okunamadı", err)
+			serverError(w, "could not read rule", err)
 			return
 		}
 		writeJSON(w, http.StatusCreated, rule)
@@ -342,7 +342,7 @@ func handleUpdateAlertRule(store *eventStore) http.HandlerFunc {
 			return
 		}
 		if in.Enabled == nil {
-			writeError(w, http.StatusUnprocessableEntity, "enabled zorunlu")
+			writeError(w, http.StatusUnprocessableEntity, "enabled is required")
 			return
 		}
 		err := pgx.BeginFunc(r.Context(), store.pool, func(tx pgx.Tx) error {
@@ -357,16 +357,16 @@ func handleUpdateAlertRule(store *eventStore) http.HandlerFunc {
 			return err
 		})
 		if err != nil {
-			serverError(w, "kural güncellenemedi", err)
+			serverError(w, "could not update rule", err)
 			return
 		}
 		rule, err := store.alertRule(r.Context(), id)
 		if errors.Is(err, pgx.ErrNoRows) {
-			writeError(w, http.StatusNotFound, "kural bulunamadı")
+			writeError(w, http.StatusNotFound, "rule not found")
 			return
 		}
 		if err != nil {
-			serverError(w, "kural okunamadı", err)
+			serverError(w, "could not read rule", err)
 			return
 		}
 		writeJSON(w, http.StatusOK, rule)
@@ -381,11 +381,11 @@ func handleDeleteAlertRule(store *eventStore) http.HandlerFunc {
 		}
 		tag, err := store.pool.Exec(r.Context(), `DELETE FROM alert_rules WHERE id = $1`, id)
 		if err != nil {
-			serverError(w, "kural silinemedi", err)
+			serverError(w, "could not delete rule", err)
 			return
 		}
 		if tag.RowsAffected() == 0 {
-			writeError(w, http.StatusNotFound, "kural bulunamadı")
+			writeError(w, http.StatusNotFound, "rule not found")
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)
@@ -400,7 +400,7 @@ func handleListIncidents(store *eventStore) http.HandlerFunc {
 			FROM alert_incidents i JOIN alert_rules a ON a.id = i.rule_id
 			ORDER BY (i.resolved_at IS NULL) DESC, i.started_at DESC LIMIT 50`)
 		if err != nil {
-			serverError(w, "alarmlar listelenemedi", err)
+			serverError(w, "could not list incidents", err)
 			return
 		}
 		incidents, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (Incident, error) {
@@ -410,7 +410,7 @@ func handleListIncidents(store *eventStore) http.HandlerFunc {
 			return i, err
 		})
 		if err != nil {
-			serverError(w, "alarmlar listelenemedi", err)
+			serverError(w, "could not list incidents", err)
 			return
 		}
 		writeJSON(w, http.StatusOK, incidents)

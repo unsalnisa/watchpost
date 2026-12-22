@@ -107,7 +107,7 @@ func run() error {
 
 	retentionDays, err := strconv.Atoi(env("RETENTION_DAYS", "30"))
 	if err != nil || retentionDays < 1 {
-		return errors.New("RETENTION_DAYS pozitif bir sayı olmalı")
+		return errors.New("RETENTION_DAYS must be a positive number")
 	}
 
 	pool, err := db.Connect(ctx, env("DATABASE_URL", "postgres://watchpost:watchpost_dev@localhost:5433/watchpost?sslmode=disable"))
@@ -138,7 +138,7 @@ func run() error {
 	}
 	failed := make(chan error, 1)
 	go func() {
-		log.Printf("Watchpost API %s adresinde dinliyor", srv.Addr)
+		log.Printf("Watchpost API listening on %s", srv.Addr)
 		failed <- srv.ListenAndServe()
 	}()
 
@@ -217,8 +217,8 @@ func handleCreateEvent(store *eventStore) http.HandlerFunc {
 
 		saved, err := store.add(r.Context(), e)
 		if err != nil {
-			log.Printf("olay kaydedilemedi: %v", err)
-			writeError(w, http.StatusInternalServerError, "olay kaydedilemedi")
+			log.Printf("could not save event: %v", err)
+			writeError(w, http.StatusInternalServerError, "could not save event")
 			return
 		}
 		ingested.WithLabelValues("event").Inc()
@@ -237,8 +237,8 @@ func handleListEvents(store *eventStore) http.HandlerFunc {
 
 		events, err := store.list(r.Context(), q.Get("service"), limit)
 		if err != nil {
-			log.Printf("olaylar listelenemedi: %v", err)
-			writeError(w, http.StatusInternalServerError, "olaylar listelenemedi")
+			log.Printf("could not list events: %v", err)
+			writeError(w, http.StatusInternalServerError, "could not list events")
 			return
 		}
 		writeJSON(w, http.StatusOK, events)
@@ -248,15 +248,15 @@ func handleListEvents(store *eventStore) http.HandlerFunc {
 func validateEvent(e Event) error {
 	switch {
 	case e.Service == "":
-		return errors.New("service zorunlu")
+		return errors.New("service is required")
 	case e.Endpoint == "":
-		return errors.New("endpoint zorunlu")
+		return errors.New("endpoint is required")
 	case e.Method == "":
-		return errors.New("method zorunlu")
+		return errors.New("method is required")
 	case e.StatusCode < 100 || e.StatusCode > 599:
-		return errors.New("status_code 100-599 arasında olmalı")
+		return errors.New("status_code must be between 100 and 599")
 	case e.DurationMs < 0:
-		return errors.New("duration_ms negatif olamaz")
+		return errors.New("duration_ms must not be negative")
 	}
 	return nil
 }

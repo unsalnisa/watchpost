@@ -81,7 +81,7 @@ func New(ctx context.Context, baseURL, service string) (*Client, error) {
 		otlptracehttp.WithEndpointURL(baseURL+"/v1/traces"),
 		otlptracehttp.WithTimeout(5*time.Second))
 	if err != nil {
-		return nil, fmt.Errorf("trace gönderici oluşturulamadı: %w", err)
+		return nil, fmt.Errorf("could not create trace exporter: %w", err)
 	}
 	c := &Client{service: service}
 	c.traces = sdktrace.NewTracerProvider(
@@ -190,7 +190,7 @@ func truncate(s string, max int) string {
 
 func endpointName(r *http.Request) string {
 	if r.Pattern == "" {
-		return "(bilinmeyen)"
+		return "(unknown)"
 	}
 	if _, path, ok := strings.Cut(r.Pattern, " "); ok {
 		return path

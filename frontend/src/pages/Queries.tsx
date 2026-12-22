@@ -9,8 +9,8 @@ export function QueriesPage({ scope }: PageProps) {
   const queries = useApi<QueryStats[]>(apiPath('/queries', { ...scope }))
   const sort = useSort<QueryKey>('share')
   return (
-    <Panel title="Veritabanını en çok meşgul eden sorgular">
-      <Loaded state={queries} empty="Bu aralıkta sorgu yok." isEmpty={(d) => d.length === 0}>
+    <Panel title="Queries using the most database time">
+      <Loaded state={queries} empty="No queries in this range." isEmpty={(d) => d.length === 0}>
         {(list) => {
           const spent = (q: QueryStats) => q.avg_ms * q.total
           const all = list.reduce((sum, q) => sum + spent(q), 0) || 1
@@ -20,27 +20,27 @@ export function QueriesPage({ scope }: PageProps) {
               <table className="stack">
                 <thead>
                   <tr>
-                    <th>Sorgu</th>
-                    <SortHeader sort={sort} name="share" numeric>Süre payı</SortHeader>
-                    <SortHeader sort={sort} name="total" numeric>Çalışma</SortHeader>
-                    <SortHeader sort={sort} name="errors" numeric>Hata</SortHeader>
-                    <SortHeader sort={sort} name="avg_ms" numeric>Ortalama</SortHeader>
+                    <th>Query</th>
+                    <SortHeader sort={sort} name="share" numeric>Share of time</SortHeader>
+                    <SortHeader sort={sort} name="total" numeric>Calls</SortHeader>
+                    <SortHeader sort={sort} name="errors" numeric>Errors</SortHeader>
+                    <SortHeader sort={sort} name="avg_ms" numeric>Average</SortHeader>
                     <SortHeader sort={sort} name="p95_ms" numeric>p95</SortHeader>
-                    <SortHeader sort={sort} name="max_ms" numeric>En uzun</SortHeader>
-                    <th>Örnek</th>
+                    <SortHeader sort={sort} name="max_ms" numeric>Slowest</SortHeader>
+                    <th>Example</th>
                   </tr>
                 </thead>
                 <tbody>
                   {rows.map((q) => (
                     <tr key={`${q.service} ${q.query}`}>
                       <td className="primary-cell"><code className="query">{q.query.replace(/\s+/g, ' ').trim()}</code><div className="muted small">{q.service}</div></td>
-                      <td data-label="Süre payı" className="num metered">{formatPercent((spent(q) / all) * 100)}<Meter ratio={spent(q) / all} /></td>
-                      <td data-label="Çalışma" className="num">{formatCount(q.total)}</td>
-                      <td data-label="Hata" className={q.errors > 0 ? 'num worse' : 'num'}>{formatCount(q.errors)}</td>
-                      <td data-label="Ortalama" className="num">{formatMs(q.avg_ms)}</td>
+                      <td data-label="Share of time" className="num metered">{formatPercent((spent(q) / all) * 100)}<Meter ratio={spent(q) / all} /></td>
+                      <td data-label="Calls" className="num">{formatCount(q.total)}</td>
+                      <td data-label="Errors" className={q.errors > 0 ? 'num worse' : 'num'}>{formatCount(q.errors)}</td>
+                      <td data-label="Average" className="num">{formatMs(q.avg_ms)}</td>
                       <td data-label="p95" className="num">{formatMs(q.p95_ms)}</td>
-                      <td data-label="En uzun" className="num">{formatMs(q.max_ms)}</td>
-                      <td data-label="Örnek" className="nowrap"><a href={link('traces', q.slowest_trace_id, { ...scope })}>En yavaş istek</a></td>
+                      <td data-label="Slowest" className="num">{formatMs(q.max_ms)}</td>
+                      <td data-label="Example" className="nowrap"><a href={link('traces', q.slowest_trace_id, { ...scope })}>Slowest request</a></td>
                     </tr>
                   ))}
                 </tbody>

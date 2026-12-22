@@ -13,13 +13,13 @@ func registerPayment(mux *http.ServeMux) {
 		time.Sleep(time.Duration(50+rand.IntN(150)) * time.Millisecond)
 		switch n := rand.IntN(100); {
 		case n < 5:
-			fail(w, r, "banka cevap vermedi", errors.New("banka bağlantısı zaman aşımına uğradı"))
+			fail(w, r, "bank did not respond", errors.New("bank connection timed out"))
 			return
 		case n < 8:
-			fail(w, r, "ödeme işlenemedi", errors.New("işlem kilidi alınamadı"))
+			fail(w, r, "could not process payment", errors.New("could not acquire transaction lock"))
 			return
 		}
-		slog.InfoContext(r.Context(), "ödeme alındı")
+		slog.InfoContext(r.Context(), "payment received")
 		writeJSON(w, map[string]string{"status": "ok"})
 	})
 }

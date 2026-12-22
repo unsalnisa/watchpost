@@ -61,7 +61,7 @@ func (b *batcher[T]) run() {
 		}
 		if err := b.send(batch); err != nil {
 			b.dropped.Add(int64(len(batch)))
-			sdkLog.Printf("%d kayıt gönderilemedi: %v", len(batch), err)
+			sdkLog.Printf("could not send %d records: %v", len(batch), err)
 		}
 		batch = batch[:0]
 	}
@@ -103,7 +103,7 @@ func (b *batcher[T]) send(batch []T) error {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusCreated {
-		return fmt.Errorf("beklenmeyen durum kodu: %d", resp.StatusCode)
+		return fmt.Errorf("unexpected status code: %d", resp.StatusCode)
 	}
 	return nil
 }
