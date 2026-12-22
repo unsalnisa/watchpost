@@ -44,3 +44,16 @@ export function formatMetric(metric: string, value: number): string {
   if (metric === 'request_count') return formatCount(value)
   return formatMs(value)
 }
+
+export function formatDuration(from: string, to: string | null): string {
+  const s = Math.max(0, Math.round(((to ? Date.parse(to) : Date.now()) - Date.parse(from)) / 1000))
+  if (s < 60) return `${s} sn`
+  if (s < 3600) return `${Math.floor(s / 60)} dk`
+  if (s < 86_400) return `${Math.floor(s / 3600)} sa ${Math.floor((s % 3600) / 60)} dk`
+  return `${Math.floor(s / 86_400)} gün ${Math.floor((s % 86_400) / 3600)} sa`
+}
+
+export function preciseTime(iso: string): number {
+  const fraction = /\.(\d+)/.exec(iso)
+  return Date.parse(iso.replace(/\.\d+/, '')) + (fraction ? Number(`0.${fraction[1]}`) * 1000 : 0)
+}

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
+import { isPaused, onPauseChange } from './preferences'
 
 export interface Summary {
   total: number
@@ -118,6 +119,7 @@ export interface AlertRule {
 
 export interface Incident {
   id: number
+  rule_id: number
   rule_name: string
   service: string
   endpoint: string
@@ -184,15 +186,19 @@ export function useApi<T>(url: string, pollMs = 10_000): ApiState<T> {
       }
     }
     const tick = () => {
-      if (document.hidden) timer = window.setTimeout(tick, pollMs)
+      if (document.hidden || isPaused()) timer = window.setTimeout(tick, pollMs)
       else void load()
     }
+    const unsubscribe = onPauseChange(() => {
+      if (pollMs > 0 && !isPaused()) reload()
+    })
     void load()
     return () => {
+      unsubscribe()
       controller.abort()
       window.clearTimeout(timer)
     }
-  }, [url, pollMs, version])
+  }, [url, pollMs, version, reload])
 
   const fresh = state.url === url
   return { data: fresh ? state.data : undefined, error: fresh ? state.error : undefined, reload }

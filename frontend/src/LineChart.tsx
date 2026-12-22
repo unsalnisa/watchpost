@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
 import { formatDateTime } from './format'
 
 export interface Series {
@@ -7,8 +7,18 @@ export interface Series {
   values: (number | null)[]
 }
 
+export interface Band {
+  from: number
+  to: number
+}
+
 interface Props {
   title: string
+  value?: string
+  note?: ReactNode
+  bands?: Band[]
+  active: number | null
+  onActive: (index: number | null) => void
   times: string[]
   series: Series[]
   format: (value: number) => string
@@ -16,8 +26,8 @@ interface Props {
   minMax: number
 }
 
-const HEIGHT = 200
-const MARGIN = { top: 12, right: 12, bottom: 26, left: 56 }
+const HEIGHT = 190
+const MARGIN = { top: 12, right: 12, bottom: 26, left: 52 }
 
 function niceMax(value: number): number {
   const power = 10 ** Math.floor(Math.log10(value))
@@ -27,10 +37,10 @@ function niceMax(value: number): number {
   return value
 }
 
-export function LineChart({ title, times, series, format, formatTime, minMax }: Props) {
+export function LineChart({ title, value, note, bands = [], times, series, format, formatTime, minMax, active, onActive }: Props) {
   const box = useRef<HTMLDivElement>(null)
   const [width, setWidth] = useState(0)
-  const [active, setActive] = useState<number | null>(null)
+  const [pointed, setPointed] = useState(false)
   const titleId = useId()
 
   useEffect(() => {
@@ -64,24 +74,37 @@ export function LineChart({ title, times, series, format, formatTime, minMax }: 
     return out
   }
 
+  const firstTime = Date.parse(times[0] ?? '')
+  const timeSpan = Date.parse(times[last] ?? '') - firstTime
+  const timeX = (t: number) => MARGIN.left + Math.max(0, Math.min(1, (t - firstTime) / timeSpan)) * plotWidth
+  const visibleBands = timeSpan > 0 ? bands.filter((b) => b.to > firstTime && b.from < firstTime + timeSpan) : []
+
+  const select = (next: number) => {
+    setPointed(true)
+    onActive(Math.max(0, Math.min(last, next)))
+  }
+  const clear = () => {
+    setPointed(false)
+    onActive(null)
+  }
   const onMove = (event: PointerEvent<SVGSVGElement>) => {
     const left = event.currentTarget.getBoundingClientRect().left
     const ratio = (event.clientX - left - MARGIN.left) / (plotWidth || 1)
-    setActive(Math.max(0, Math.min(last, Math.round(ratio * last))))
+    select(Math.round(ratio * last))
   }
   const onKey = (event: KeyboardEvent) => {
     const step = { ArrowLeft: -1, ArrowRight: 1 }[event.key]
     if (step === undefined) return
     event.preventDefault()
-    setActive((prev) => Math.max(0, Math.min(last, (prev ?? last) + step)))
+    select((active ?? last) + step)
   }
 
   const tickCount = Math.max(2, Math.min(6, Math.floor(plotWidth / 80)))
   const ticks = [...new Set(Array.from({ length: tickCount }, (_, i) => Math.round((i / (tickCount - 1)) * last)))]
 
   return (
-    <section className="card chart">
-      <header className="card-header">
+    <section className="chart">
+      <header className="chart-header">
         <h2 id={titleId}>{title}</h2>
         {series.length > 1 && (
           <ul className="legend">
@@ -90,15 +113,21 @@ export function LineChart({ title, times, series, format, formatTime, minMax }: 
             ))}
           </ul>
         )}
+        {value !== undefined && <p className="chart-value">{value}</p>}
+        {note && <p className="small muted">{note}</p>}
       </header>
       <div className="chart-box" ref={box}>
         {width > 0 && last >= 0 && (
           <svg
             width={width} height={HEIGHT} role="img" aria-labelledby={titleId} tabIndex={0}
-            onPointerMove={onMove} onPointerDown={onMove} onPointerLeave={() => setActive(null)}
-            onKeyDown={onKey} onBlur={() => setActive(null)}
+            onPointerMove={onMove} onPointerDown={onMove} onPointerLeave={clear}
+            onKeyDown={onKey} onBlur={clear}
           >
-            {[0, 0.25, 0.5, 0.75, 1].map((f) => (
+            {visibleBands.map((b) => (
+              <rect key={b.from} className="band" x={timeX(b.from)} y={MARGIN.top}
+                width={Math.max(2, timeX(b.to) - timeX(b.from))} height={plotHeight} />
+            ))}
+            {[0, 0.5, 1].map((f) => (
               <g key={f}>
                 <line className={f === 0 ? 'baseline' : 'grid'} x1={MARGIN.left} x2={width - MARGIN.right} y1={y(max * f)} y2={y(max * f)} />
                 <text className="tick" x={MARGIN.left - 8} y={y(max * f) + 4} textAnchor="end">{format(max * f)}</text>
@@ -132,7 +161,7 @@ export function LineChart({ title, times, series, format, formatTime, minMax }: 
           </svg>
         )}
         {!hasData && <p className="chart-empty muted">Bu aralıkta veri yok</p>}
-        {index !== null && times[index] && (
+        {pointed && index !== null && times[index] && (
           <div className="tooltip" role="status" style={x(index) > width / 2 ? { right: width - x(index) + 12 } : { left: x(index) + 12 }}>
             <strong>{formatDateTime(times[index])}</strong>
             {series.map((s) => (
@@ -144,6 +173,7 @@ export function LineChart({ title, times, series, format, formatTime, minMax }: 
           </div>
         )}
       </div>
+      {visibleBands.length > 0 && <p className="band-note small muted"><span className="band-key" />Alarmın çaldığı aralık</p>}
       <details>
         <summary>Tablo olarak göster</summary>
         <div className="table-scroll chart-table">

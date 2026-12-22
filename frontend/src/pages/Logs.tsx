@@ -2,7 +2,9 @@ import { Fragment, useEffect, useState } from 'react'
 import { apiPath, useApi, type LogEntry } from '../api'
 import { formatDateTime } from '../format'
 import { link, type PageProps } from '../route'
-import { Attributes, Badge, Card, Loaded } from '../ui'
+import { Attributes, Badge, Highlight, Loaded, Panel, Segmented } from '../ui'
+
+const LIMIT = 200
 
 const levels = {
   debug: { label: 'Debug', tone: 'neutral' },
@@ -11,11 +13,13 @@ const levels = {
   error: { label: 'Hata', tone: 'critical' },
 } as const
 
+const levelOptions = [['', 'Tümü'], ['error', 'Hata'], ['warn', 'Uyarı'], ['info', 'Bilgi'], ['debug', 'Debug']] as const
+
 export function LogsPage({ route, scope }: PageProps) {
-  const level = route.params.level ?? ''
+  const level = levelOptions.find(([value]) => value === route.params.level)?.[0] ?? ''
   const query = route.params.q ?? ''
   const [text, setText] = useState(query)
-  const logs = useApi<LogEntry[]>(apiPath('/logs', { ...scope, level, q: query, limit: '200' }))
+  const logs = useApi<LogEntry[]>(apiPath('/logs', { ...scope, level, q: query, limit: String(LIMIT) }))
 
   useEffect(() => setText(query), [query])
   useEffect(() => {
@@ -27,48 +31,52 @@ export function LogsPage({ route, scope }: PageProps) {
   }, [text, query, level, scope.service, scope.window])
 
   return (
-    <Card
-      title="Loglar"
+    <Panel
+      title="Kayıtlar"
       action={
         <div className="row">
           <input type="search" placeholder="Mesajda ara" aria-label="Mesajda ara" value={text} onChange={(e) => setText(e.target.value)} />
-          <select aria-label="Seviye" value={level}
-            onChange={(e) => { window.location.hash = link('logs', '', { ...scope, q: text, level: e.target.value }) }}>
-            <option value="">Tüm seviyeler</option>
-            {Object.entries(levels).map(([value, { label }]) => <option key={value} value={value}>{label}</option>)}
-          </select>
+          <Segmented label="Seviye" value={level} options={levelOptions}
+            onChange={(value) => { window.location.hash = link('logs', '', { ...scope, q: text, level: value }) }} />
         </div>
       }
     >
-      <Loaded state={logs} empty="Eşleşen log yok." isEmpty={(d) => d.length === 0}>
-        {(entries) => <LogTable logs={entries} traceLink={(id) => link('traces', id, { ...scope })} />}
+      <Loaded state={logs} isEmpty={(d) => d.length === 0}
+        empty={query || level ? <>Bu filtreyle eşleşen kayıt yok. <a href={link('logs', '', { ...scope })}>Filtreleri temizle</a></> : 'Bu aralıkta kayıt yok.'}>
+        {(entries) => (
+          <>
+            <LogTable logs={entries} query={query} traceLink={(id) => link('traces', id, { ...scope })} />
+            {entries.length === LIMIT && <p className="muted small table-note">En yeni {LIMIT} kayıt gösteriliyor. Daha eskisi için arama yap veya filtrele.</p>}
+          </>
+        )}
       </Loaded>
-    </Card>
+    </Panel>
   )
 }
 
-export function LogTable({ logs, traceLink }: { logs: LogEntry[]; traceLink?: (id: string) => string }) {
+export function LogTable({ logs, query = '', traceLink }: { logs: LogEntry[]; query?: string; traceLink?: (id: string) => string }) {
   const [open, setOpen] = useState<number | null>(null)
   return (
     <div className="table-scroll">
-      <table>
+      <table className="logs">
         <thead><tr><th>Zaman</th><th>Seviye</th><th>Servis</th><th>Mesaj</th>{traceLink && <th>İz</th>}</tr></thead>
         <tbody>
           {logs.map((l) => {
             const level = levels[l.level as keyof typeof levels] ?? levels.info
             const expandable = Object.keys(l.attributes).length > 0
+            const message = <Highlight text={l.message} query={query} />
             return (
               <Fragment key={l.id}>
-                <tr>
-                  <td className="nowrap">{formatDateTime(l.timestamp)}</td>
+                <tr className={`log-${level.tone}`}>
+                  <td className="nowrap muted"><time dateTime={l.timestamp}>{formatDateTime(l.timestamp)}</time></td>
                   <td><Badge tone={level.tone}>{level.label}</Badge></td>
-                  <td>{l.service}</td>
-                  <td>
+                  <td className="nowrap">{l.service}</td>
+                  <td className="log-message">
                     {expandable
-                      ? <button className="plain" aria-expanded={open === l.id} onClick={() => setOpen(open === l.id ? null : l.id)}>{l.message}</button>
-                      : l.message}
+                      ? <button className="plain" aria-expanded={open === l.id} onClick={() => setOpen(open === l.id ? null : l.id)}>{message}</button>
+                      : message}
                   </td>
-                  {traceLink && <td>{l.trace_id ? <a href={traceLink(l.trace_id)}>Aç</a> : <span className="muted">—</span>}</td>}
+                  {traceLink && <td className="nowrap">{l.trace_id && <a href={traceLink(l.trace_id)} aria-label={`${l.message}: isteği incele`}>İncele</a>}</td>}
                 </tr>
                 {open === l.id && <tr className="expanded"><td colSpan={traceLink ? 5 : 4}><Attributes values={l.attributes} /></td></tr>}
               </Fragment>
