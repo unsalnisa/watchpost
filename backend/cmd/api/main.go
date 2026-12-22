@@ -7,10 +7,15 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"os/signal"
 	"strconv"
+	"sync"
+	"syscall"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/prometheus/client_golang/prometheus/promhttp"
 
 	"gozcu/backend/internal/db"
 )
@@ -24,6 +29,10 @@ type Event struct {
 	DurationMs float64   `json:"duration_ms"`
 	Timestamp  time.Time `json:"timestamp"`
 	ReceivedAt time.Time `json:"received_at"`
+
+	Error        *ErrorInfo `json:"error,omitempty"`
+	TraceID      string     `json:"trace_id,omitempty"`
+	ErrorGroupID *int64     `json:"error_group_id,omitempty"`
 }
 
 type eventStore struct {
@@ -31,17 +40,26 @@ type eventStore struct {
 }
 
 func (s *eventStore) add(ctx context.Context, e Event) (Event, error) {
-	err := s.pool.QueryRow(ctx, `
-		INSERT INTO events (service, method, endpoint, status_code, duration_ms, occurred_at)
-		VALUES ($1, $2, $3, $4, $5, $6)
-		RETURNING id, received_at`,
-		e.Service, e.Method, e.Endpoint, e.StatusCode, e.DurationMs, e.Timestamp,
-	).Scan(&e.ID, &e.ReceivedAt)
+	events := []Event{e}
+	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		if err := assignErrorGroups(ctx, tx, events); err != nil {
+			return err
+		}
+		e = events[0]
+		return tx.QueryRow(ctx, `
+			INSERT INTO events (service, method, endpoint, status_code, duration_ms, occurred_at,
+			                    error_group_id, error_message, trace_id)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+			RETURNING id, received_at`,
+			e.Service, e.Method, e.Endpoint, e.StatusCode, e.DurationMs, e.Timestamp,
+			e.ErrorGroupID, errorMessage(e), e.TraceID,
+		).Scan(&e.ID, &e.ReceivedAt)
+	})
 	return e, err
 }
 
 func (s *eventStore) list(ctx context.Context, service string, limit int) ([]Event, error) {
-	query := `SELECT id, service, method, endpoint, status_code, duration_ms, occurred_at, received_at
+	query := `SELECT id, service, method, endpoint, status_code, duration_ms, occurred_at, received_at, error_group_id, trace_id
 	          FROM events`
 	args := []any{}
 
@@ -62,7 +80,7 @@ func (s *eventStore) list(ctx context.Context, service string, limit int) ([]Eve
 	for rows.Next() {
 		var e Event
 		if err := rows.Scan(&e.ID, &e.Service, &e.Method, &e.Endpoint,
-			&e.StatusCode, &e.DurationMs, &e.Timestamp, &e.ReceivedAt); err != nil {
+			&e.StatusCode, &e.DurationMs, &e.Timestamp, &e.ReceivedAt, &e.ErrorGroupID, &e.TraceID); err != nil {
 			return nil, err
 		}
 		events = append(events, e)
@@ -70,38 +88,102 @@ func (s *eventStore) list(ctx context.Context, service string, limit int) ([]Eve
 	return events, rows.Err()
 }
 
-func main() {
-	ctx := context.Background()
+func env(name, fallback string) string {
+	if v := os.Getenv(name); v != "" {
+		return v
+	}
+	return fallback
+}
 
-	dbURL := os.Getenv("DATABASE_URL")
-	if dbURL == "" {
-		dbURL = "postgres://gozcu:gozcu_dev@localhost:5433/gozcu?sslmode=disable"
+func main() {
+	if err := run(); err != nil {
+		log.Fatal(err)
+	}
+}
+
+func run() error {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	retentionDays, err := strconv.Atoi(env("RETENTION_DAYS", "30"))
+	if err != nil || retentionDays < 1 {
+		return errors.New("RETENTION_DAYS pozitif bir sayı olmalı")
 	}
 
-	pool, err := db.Connect(ctx, dbURL)
+	pool, err := db.Connect(ctx, env("DATABASE_URL", "postgres://gozcu:gozcu_dev@localhost:5433/gozcu?sslmode=disable"))
 	if err != nil {
-		log.Fatal(err)
+		return err
 	}
 	defer pool.Close()
-
 	if err := db.Migrate(ctx, pool); err != nil {
-		log.Fatal(err)
+		return err
 	}
+	registerPoolMetrics(pool)
 
 	store := &eventStore{pool: pool}
-	mux := http.NewServeMux()
+	cache := newResponseCache(env("REDIS_ADDR", "localhost:6379"), 5*time.Second)
+	defer cache.client.Close()
 
-	mux.HandleFunc("GET /health", handleHealth(pool))
+	var background sync.WaitGroup
+	background.Go(func() { store.runAlerts(ctx, 15*time.Second) })
+	background.Go(func() { store.runRetention(ctx, time.Duration(retentionDays)*24*time.Hour) })
+
+	srv := &http.Server{
+		Addr:              env("LISTEN_ADDR", ":8080"),
+		Handler:           observe(http.NewCrossOriginProtection().Handler(routes(store, cache))),
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       30 * time.Second,
+		WriteTimeout:      60 * time.Second,
+		IdleTimeout:       2 * time.Minute,
+	}
+	failed := make(chan error, 1)
+	go func() {
+		log.Printf("Gözcü API %s adresinde dinliyor", srv.Addr)
+		failed <- srv.ListenAndServe()
+	}()
+
+	select {
+	case err := <-failed:
+		return err
+	case <-ctx.Done():
+	}
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	defer cancel()
+	err = srv.Shutdown(shutdownCtx)
+	background.Wait()
+	return err
+}
+
+func routes(store *eventStore, cache *responseCache) *http.ServeMux {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /health", handleHealth(store.pool))
+	mux.Handle("GET /metrics", promhttp.Handler())
+
+	mux.HandleFunc("POST /v1/traces", handleOTLPTraces(store))
 	mux.HandleFunc("POST /api/v1/events", handleCreateEvent(store))
 	mux.HandleFunc("POST /api/v1/events/batch", handleCreateBatch(store))
-	mux.HandleFunc("GET /api/v1/events", handleListEvents(store))
-	mux.HandleFunc("GET /api/v1/stats", handleStats(store))
+	mux.HandleFunc("POST /api/v1/logs/batch", handleCreateLogs(store))
 
-	addr := ":8080"
-	log.Printf("Gözcü API %s adresinde dinliyor", addr)
-	if err := http.ListenAndServe(addr, logRequests(mux)); err != nil {
-		log.Fatal(err)
-	}
+	mux.HandleFunc("GET /api/v1/services", cache.wrap(handleListServices(store)))
+	mux.HandleFunc("GET /api/v1/overview", cache.wrap(handleOverview(store)))
+	mux.HandleFunc("GET /api/v1/timeseries", cache.wrap(handleTimeseries(store)))
+	mux.HandleFunc("GET /api/v1/stats", cache.wrap(handleStats(store)))
+	mux.HandleFunc("GET /api/v1/queries", cache.wrap(handleListQueries(store)))
+	mux.HandleFunc("GET /api/v1/events", handleListEvents(store))
+	mux.HandleFunc("GET /api/v1/logs", handleListLogs(store))
+	mux.HandleFunc("GET /api/v1/traces", handleListTraces(store))
+	mux.HandleFunc("GET /api/v1/traces/{id}", handleGetTrace(store))
+
+	mux.HandleFunc("GET /api/v1/errors", handleListErrors(store))
+	mux.HandleFunc("GET /api/v1/errors/{id}", handleGetError(store))
+	mux.HandleFunc("PATCH /api/v1/errors/{id}", handleUpdateError(store))
+
+	mux.HandleFunc("GET /api/v1/alerts/rules", handleListAlertRules(store))
+	mux.HandleFunc("POST /api/v1/alerts/rules", handleCreateAlertRule(store))
+	mux.HandleFunc("PATCH /api/v1/alerts/rules/{id}", handleUpdateAlertRule(store))
+	mux.HandleFunc("DELETE /api/v1/alerts/rules/{id}", handleDeleteAlertRule(store))
+	mux.HandleFunc("GET /api/v1/alerts/incidents", handleListIncidents(store))
+	return mux
 }
 
 func handleHealth(pool *pgxpool.Pool) http.HandlerFunc {
@@ -120,19 +202,15 @@ func handleHealth(pool *pgxpool.Pool) http.HandlerFunc {
 
 func handleCreateEvent(store *eventStore) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
-
 		var e Event
-		dec := json.NewDecoder(r.Body)
-		dec.DisallowUnknownFields()
-		if err := dec.Decode(&e); err != nil {
-			writeError(w, http.StatusBadRequest, "geçersiz JSON: "+err.Error())
+		if !decodeJSON(w, r, 1<<20, &e) {
 			return
 		}
 		if err := validateEvent(e); err != nil {
 			writeError(w, http.StatusUnprocessableEntity, err.Error())
 			return
 		}
+		e.TraceID = validTraceID(e.TraceID)
 		if e.Timestamp.IsZero() {
 			e.Timestamp = time.Now().UTC()
 		}
@@ -143,6 +221,7 @@ func handleCreateEvent(store *eventStore) http.HandlerFunc {
 			writeError(w, http.StatusInternalServerError, "olay kaydedilemedi")
 			return
 		}
+		ingested.WithLabelValues("event").Inc()
 		writeJSON(w, http.StatusCreated, saved)
 	}
 }
@@ -151,14 +230,9 @@ func handleListEvents(store *eventStore) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
 
-		limit := 50
-		if s := q.Get("limit"); s != "" {
-			n, err := strconv.Atoi(s)
-			if err != nil || n < 1 || n > 500 {
-				writeError(w, http.StatusBadRequest, "limit 1-500 arasında bir sayı olmalı")
-				return
-			}
-			limit = n
+		limit, ok := parseLimit(w, r, 50, 500)
+		if !ok {
+			return
 		}
 
 		events, err := store.list(r.Context(), q.Get("service"), limit)
@@ -195,12 +269,4 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 
 func writeError(w http.ResponseWriter, status int, msg string) {
 	writeJSON(w, status, map[string]string{"error": msg})
-}
-
-func logRequests(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		start := time.Now()
-		next.ServeHTTP(w, r)
-		log.Printf("%s %s %v", r.Method, r.URL.Path, time.Since(start))
-	})
 }

@@ -1,10 +1,13 @@
-FROM golang:1.25-alpine AS build
+FROM golang:1.26-alpine AS build
 WORKDIR /src
+COPY sdk/go.mod sdk/go.sum ./sdk/
+COPY example/go.mod example/go.sum ./example/
+RUN cd example && go mod download
 COPY sdk ./sdk
 COPY example ./example
-RUN cd example && CGO_ENABLED=0 go build -o /shop .
+RUN cd example && CGO_ENABLED=0 go build -o /demo .
 
 FROM alpine:3.22
-COPY --from=build /shop /shop
-EXPOSE 9000
-CMD ["/shop"]
+COPY --from=build /demo /demo
+USER nobody
+CMD ["/demo"]

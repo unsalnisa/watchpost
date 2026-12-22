@@ -1,23 +1,32 @@
 package gozcu
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
+	"errors"
 	"fmt"
-	"log"
 	"net/http"
+	"runtime/debug"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp"
+	"go.opentelemetry.io/otel/propagation"
+	"go.opentelemetry.io/otel/sdk/resource"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/trace"
 )
 
 const (
-	queueSize     = 1000
-	batchSize     = 100
-	flushInterval = 2 * time.Second
+	maxMessageLen = 1000
+	maxStackLen   = 8000
 )
+
+var propagator = propagation.TraceContext{}
 
 type event struct {
 	Service    string    `json:"service"`
@@ -26,37 +35,86 @@ type event struct {
 	StatusCode int       `json:"status_code"`
 	DurationMs float64   `json:"duration_ms"`
 	Timestamp  time.Time `json:"timestamp"`
+
+	TraceID string     `json:"trace_id"`
+	Error   *errorInfo `json:"error,omitempty"`
+}
+
+type errorInfo struct {
+	Type    string `json:"type"`
+	Message string `json:"message"`
+	Stack   string `json:"stack,omitempty"`
+}
+
+type errorSlot struct {
+	mu  sync.Mutex
+	err error
+}
+
+type slotKey struct{}
+
+func CaptureError(ctx context.Context, err error) {
+	slot, ok := ctx.Value(slotKey{}).(*errorSlot)
+	if !ok || err == nil {
+		return
+	}
+	slot.mu.Lock()
+	defer slot.mu.Unlock()
+	if slot.err == nil {
+		slot.err = err
+	}
 }
 
 type Client struct {
-	url     string
-	service string
-	http    *http.Client
-
-	queue     chan event
-	quit      chan struct{}
-	done      chan struct{}
-	closeOnce sync.Once
+	service   string
+	events    *batcher[event]
+	logs      *batcher[logEntry]
+	traces    *sdktrace.TracerProvider
+	tracer    trace.Tracer
 	dropped   atomic.Int64
+	closeOnce sync.Once
 }
 
-func New(baseURL, service string) *Client {
-	c := &Client{
-		url:     strings.TrimRight(baseURL, "/") + "/api/v1/events/batch",
-		service: service,
-		http:    &http.Client{Timeout: 5 * time.Second},
-		queue:   make(chan event, queueSize),
-		quit:    make(chan struct{}),
-		done:    make(chan struct{}),
+func New(ctx context.Context, baseURL, service string) (*Client, error) {
+	baseURL = strings.TrimRight(baseURL, "/")
+	exporter, err := otlptracehttp.New(ctx,
+		otlptracehttp.WithEndpointURL(baseURL+"/v1/traces"),
+		otlptracehttp.WithTimeout(5*time.Second))
+	if err != nil {
+		return nil, fmt.Errorf("trace gönderici oluşturulamadı: %w", err)
 	}
-	go c.run()
-	return c
+	c := &Client{service: service}
+	c.traces = sdktrace.NewTracerProvider(
+		sdktrace.WithBatcher(exporter, sdktrace.WithBatchTimeout(flushInterval)),
+		sdktrace.WithResource(resource.NewSchemaless(attribute.String("service.name", service))))
+	c.tracer = c.traces.Tracer("gozcu/sdk")
+
+	httpClient := &http.Client{Timeout: 5 * time.Second}
+	c.events = newBatcher[event](baseURL+"/api/v1/events/batch", httpClient, &c.dropped)
+	c.logs = newBatcher[logEntry](baseURL+"/api/v1/logs/batch", httpClient, &c.dropped)
+	return c, nil
+}
+
+func (c *Client) TracerProvider() trace.TracerProvider { return c.traces }
+
+func (c *Client) StartSpan(ctx context.Context, name string) (context.Context, trace.Span) {
+	return c.tracer.Start(ctx, name)
+}
+
+func (c *Client) Transport(base http.RoundTripper) http.RoundTripper {
+	return otelhttp.NewTransport(base,
+		otelhttp.WithTracerProvider(c.traces),
+		otelhttp.WithPropagators(propagator))
 }
 
 func (c *Client) Middleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
 		rec := &statusRecorder{ResponseWriter: w}
+		slot := &errorSlot{}
+		ctx := propagator.Extract(r.Context(), propagation.HeaderCarrier(r.Header))
+		ctx, span := c.tracer.Start(ctx, r.Method, trace.WithSpanKind(trace.SpanKindServer))
+		r = r.WithContext(context.WithValue(ctx, slotKey{}, slot))
 
 		defer func() {
 			p := recover()
@@ -66,13 +124,27 @@ func (c *Client) Middleware(next http.Handler) http.Handler {
 			} else if status == 0 {
 				status = http.StatusOK
 			}
-			c.record(event{
+			endpoint := endpointName(r)
+			info := describeError(p, slot, status)
+			span.SetName(r.Method + " " + endpoint)
+			span.SetAttributes(
+				attribute.String("http.request.method", r.Method),
+				attribute.String("http.route", endpoint),
+				attribute.String("url.path", r.URL.Path),
+				attribute.Int("http.response.status_code", status))
+			if info != nil {
+				span.SetStatus(codes.Error, info.Message)
+			}
+			span.End()
+			c.events.add(event{
 				Service:    c.service,
 				Method:     r.Method,
-				Endpoint:   endpointName(r),
+				Endpoint:   endpoint,
 				StatusCode: status,
 				DurationMs: float64(time.Since(start).Microseconds()) / 1000,
 				Timestamp:  start.UTC(),
+				TraceID:    span.SpanContext().TraceID().String(),
+				Error:      info,
 			})
 			if p != nil {
 				panic(p)
@@ -81,6 +153,39 @@ func (c *Client) Middleware(next http.Handler) http.Handler {
 
 		next.ServeHTTP(rec, r)
 	})
+}
+
+func describeError(p any, slot *errorSlot, status int) *errorInfo {
+	if p == http.ErrAbortHandler {
+		return nil
+	}
+	if p != nil {
+		return &errorInfo{Type: "panic", Message: truncate(fmt.Sprint(p), maxMessageLen), Stack: panicStack()}
+	}
+	slot.mu.Lock()
+	defer slot.mu.Unlock()
+	if slot.err != nil {
+		return &errorInfo{Type: "error", Message: truncate(slot.err.Error(), maxMessageLen)}
+	}
+	if status >= 500 {
+		return &errorInfo{Type: "http", Message: fmt.Sprintf("%d %s", status, http.StatusText(status))}
+	}
+	return nil
+}
+
+func panicStack() string {
+	s := string(debug.Stack())
+	if i := strings.Index(s, "\npanic("); i >= 0 {
+		s = s[i+1:]
+	}
+	return truncate(s, maxStackLen)
+}
+
+func truncate(s string, max int) string {
+	if len(s) <= max {
+		return s
+	}
+	return strings.ToValidUTF8(s[:max], "")
 }
 
 func endpointName(r *http.Request) string {
@@ -93,83 +198,22 @@ func endpointName(r *http.Request) string {
 	return r.Pattern
 }
 
-func (c *Client) record(e event) {
-	select {
-	case c.queue <- e:
-	default:
-		c.dropped.Add(1)
-	}
-}
-
 func (c *Client) Dropped() int64 { return c.dropped.Load() }
 
 func (c *Client) Close(ctx context.Context) error {
-	c.closeOnce.Do(func() { close(c.quit) })
-	select {
-	case <-c.done:
-		return nil
-	case <-ctx.Done():
-		return ctx.Err()
-	}
-}
-
-func (c *Client) run() {
-	defer close(c.done)
-	ticker := time.NewTicker(flushInterval)
-	defer ticker.Stop()
-
-	batch := make([]event, 0, batchSize)
-	flush := func() {
-		if len(batch) == 0 {
-			return
-		}
-		if err := c.send(batch); err != nil {
-			c.dropped.Add(int64(len(batch)))
-			log.Printf("gozcu: %d olay gönderilemedi: %v", len(batch), err)
-		}
-		batch = batch[:0]
-	}
-	add := func(e event) {
-		batch = append(batch, e)
-		if len(batch) == batchSize {
-			flush()
-		}
-	}
-
-	for {
+	c.closeOnce.Do(func() {
+		close(c.events.quit)
+		close(c.logs.quit)
+	})
+	err := c.traces.Shutdown(ctx)
+	for _, done := range []chan struct{}{c.events.done, c.logs.done} {
 		select {
-		case e := <-c.queue:
-			add(e)
-		case <-ticker.C:
-			flush()
-		case <-c.quit:
-			for {
-				select {
-				case e := <-c.queue:
-					add(e)
-				default:
-					flush()
-					return
-				}
-			}
+		case <-done:
+		case <-ctx.Done():
+			return errors.Join(err, ctx.Err())
 		}
 	}
-}
-
-func (c *Client) send(batch []event) error {
-	body, err := json.Marshal(batch)
-	if err != nil {
-		return err
-	}
-	resp, err := c.http.Post(c.url, "application/json", bytes.NewReader(body))
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusCreated {
-		return fmt.Errorf("beklenmeyen durum kodu: %d", resp.StatusCode)
-	}
-	return nil
+	return err
 }
 
 type statusRecorder struct {

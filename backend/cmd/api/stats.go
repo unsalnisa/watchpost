@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"log"
 	"math"
 	"net/http"
 	"time"
@@ -62,22 +61,13 @@ func (s *eventStore) stats(ctx context.Context, service string, since time.Time)
 
 func handleStats(store *eventStore) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		q := r.URL.Query()
-
-		window := time.Hour
-		if s := q.Get("window"); s != "" {
-			d, err := time.ParseDuration(s)
-			if err != nil || d <= 0 || d > 7*24*time.Hour {
-				writeError(w, http.StatusBadRequest, "window geçersiz: ör. 15m, 1h, 24h (en fazla 168h)")
-				return
-			}
-			window = d
+		window, ok := parseWindow(w, r)
+		if !ok {
+			return
 		}
-
-		stats, err := store.stats(r.Context(), q.Get("service"), time.Now().Add(-window))
+		stats, err := store.stats(r.Context(), r.URL.Query().Get("service"), time.Now().Add(-window))
 		if err != nil {
-			log.Printf("istatistik hesaplanamadı: %v", err)
-			writeError(w, http.StatusInternalServerError, "istatistik hesaplanamadı")
+			serverError(w, "istatistik hesaplanamadı", err)
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{

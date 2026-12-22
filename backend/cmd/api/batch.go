@@ -2,9 +2,7 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
-	"log"
 	"net/http"
 	"time"
 
@@ -14,25 +12,27 @@ import (
 const maxBatchSize = 1000
 
 func (s *eventStore) addBatch(ctx context.Context, events []Event) error {
-	_, err := s.pool.CopyFrom(ctx,
-		pgx.Identifier{"events"},
-		[]string{"service", "method", "endpoint", "status_code", "duration_ms", "occurred_at"},
-		pgx.CopyFromSlice(len(events), func(i int) ([]any, error) {
-			e := events[i]
-			return []any{e.Service, e.Method, e.Endpoint, e.StatusCode, e.DurationMs, e.Timestamp}, nil
-		}))
-	return err
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		if err := assignErrorGroups(ctx, tx, events); err != nil {
+			return err
+		}
+		_, err := tx.CopyFrom(ctx,
+			pgx.Identifier{"events"},
+			[]string{"service", "method", "endpoint", "status_code", "duration_ms", "occurred_at",
+				"error_group_id", "error_message", "trace_id"},
+			pgx.CopyFromSlice(len(events), func(i int) ([]any, error) {
+				e := events[i]
+				return []any{e.Service, e.Method, e.Endpoint, e.StatusCode, e.DurationMs, e.Timestamp,
+					e.ErrorGroupID, errorMessage(e), e.TraceID}, nil
+			}))
+		return err
+	})
 }
 
 func handleCreateBatch(store *eventStore) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
-
 		var events []Event
-		dec := json.NewDecoder(r.Body)
-		dec.DisallowUnknownFields()
-		if err := dec.Decode(&events); err != nil {
-			writeError(w, http.StatusBadRequest, "geçersiz JSON: "+err.Error())
+		if !decodeJSON(w, r, 4<<20, &events) {
 			return
 		}
 		if len(events) == 0 || len(events) > maxBatchSize {
@@ -45,16 +45,17 @@ func handleCreateBatch(store *eventStore) http.HandlerFunc {
 				writeError(w, http.StatusUnprocessableEntity, fmt.Sprintf("%d. olay: %v", i+1, err))
 				return
 			}
+			events[i].TraceID = validTraceID(events[i].TraceID)
 			if events[i].Timestamp.IsZero() {
 				events[i].Timestamp = time.Now().UTC()
 			}
 		}
 
 		if err := store.addBatch(r.Context(), events); err != nil {
-			log.Printf("paket kaydedilemedi: %v", err)
-			writeError(w, http.StatusInternalServerError, "paket kaydedilemedi")
+			serverError(w, "paket kaydedilemedi", err)
 			return
 		}
+		ingested.WithLabelValues("event").Add(float64(len(events)))
 		writeJSON(w, http.StatusCreated, map[string]int{"accepted": len(events)})
 	}
 }

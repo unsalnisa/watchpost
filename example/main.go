@@ -3,9 +3,8 @@ package main
 import (
 	"context"
 	"errors"
-	"fmt"
 	"log"
-	"math/rand/v2"
+	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
@@ -15,41 +14,57 @@ import (
 	gozcu "gozcu/sdk"
 )
 
-func main() {
-	gozcuURL := os.Getenv("GOZCU_URL")
-	if gozcuURL == "" {
-		gozcuURL = "http://localhost:8080"
+func env(name, fallback string) string {
+	if v := os.Getenv(name); v != "" {
+		return v
 	}
+	return fallback
+}
 
-	mux := http.NewServeMux()
-	mux.HandleFunc("GET /products/{id}", func(w http.ResponseWriter, r *http.Request) {
-		sleepMs(20, 60)
-		fmt.Fprintf(w, "ürün %s\n", r.PathValue("id"))
-	})
-	mux.HandleFunc("GET /search", func(w http.ResponseWriter, r *http.Request) {
-		if rand.IntN(100) < 5 {
-			sleepMs(2000, 3000)
-		} else {
-			sleepMs(50, 100)
-		}
-		fmt.Fprintln(w, "arama sonuçları")
-	})
-	mux.HandleFunc("POST /checkout", func(w http.ResponseWriter, r *http.Request) {
-		sleepMs(100, 300)
-		if rand.IntN(100) < 20 {
-			http.Error(w, "ödeme servisi cevap vermedi", http.StatusInternalServerError)
-			return
-		}
-		fmt.Fprintln(w, "ödeme alındı")
-	})
-
-	client := gozcu.New(gozcuURL, "magaza")
-	srv := &http.Server{Addr: ":9000", Handler: client.Middleware(mux)}
-
+func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+
+	role := env("ROLE", "shop")
+	if role == "traffic" {
+		runTraffic(ctx, env("SHOP_URL", "http://localhost:9000"))
+		return
+	}
+
+	service := map[string]string{"shop": "magaza", "payment": "odeme"}[role]
+	if service == "" {
+		log.Fatalf("bilinmeyen ROLE: %s", role)
+	}
+	client, err := gozcu.New(ctx, env("GOZCU_URL", "http://localhost:8080"), service)
+	if err != nil {
+		log.Fatal(err)
+	}
+	slog.SetDefault(slog.New(client.LogHandler(slog.NewTextHandler(os.Stderr, nil))))
+
+	mux := http.NewServeMux()
+	if role == "shop" {
+		pool, err := openShopDB(ctx, client,
+			env("DATABASE_URL", "postgres://gozcu:gozcu_dev@localhost:5433/gozcu?sslmode=disable"))
+		if err != nil {
+			log.Fatal(err)
+		}
+		defer pool.Close()
+		registerShop(mux, &shop{
+			db:         pool,
+			http:       &http.Client{Transport: client.Transport(http.DefaultTransport), Timeout: 3 * time.Second},
+			paymentURL: env("PAYMENT_URL", "http://localhost:9001"),
+		})
+	} else {
+		registerPayment(mux)
+	}
+
+	srv := &http.Server{
+		Addr:              env("LISTEN_ADDR", ":9000"),
+		Handler:           client.Middleware(mux),
+		ReadHeaderTimeout: 5 * time.Second,
+	}
 	go func() {
-		log.Println("Mağaza :9000 adresinde açık")
+		slog.Info("servis başladı", "adres", srv.Addr)
 		if err := srv.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
 			log.Fatal(err)
 		}
@@ -62,11 +77,6 @@ func main() {
 		log.Printf("sunucu düzgün kapanamadı: %v", err)
 	}
 	if err := client.Close(shutdownCtx); err != nil {
-		log.Printf("son olaylar gönderilemedi: %v", err)
+		log.Printf("son kayıtlar gönderilemedi: %v", err)
 	}
-	log.Println("Mağaza kapandı")
-}
-
-func sleepMs(min, max int) {
-	time.Sleep(time.Duration(min+rand.IntN(max-min)) * time.Millisecond)
 }
