@@ -1,0 +1,44 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: gozcu
+      POSTGRES_PASSWORD: gozcu_dev
+      POSTGRES_DB: gozcu
+    ports:
+      - "5433:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U gozcu -d gozcu"]
+      interval: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+
+  api:
+    build: ./backend
+    environment:
+      DATABASE_URL: postgres://gozcu:gozcu_dev@postgres:5432/gozcu?sslmode=disable
+    ports:
+      - "8080:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_started
+
+  shop:
+    build:
+      context: .
+      dockerfile: example/Dockerfile
+    environment:
+      GOZCU_URL: http://api:8080
+    ports:
+      - "9000:9000"
+
+volumes:
+  pgdata:
