@@ -19,6 +19,7 @@ It runs with one Docker Compose command, ships with a Go SDK, and accepts traces
 - [Development](#development)
 - [Security](#security)
 - [Limitations](#limitations)
+- [License](#license)
 
 ## Features
 
@@ -330,3 +331,7 @@ Before you expose it to a network:
 - The SDK does not retry events and logs that fail to send, so data is lost while the API is unreachable.
 - Notifications are sent through webhooks only.
 - Traces are accepted as OTLP over HTTP with protobuf. OTLP over gRPC and JSON are not supported.
+
+## License
+
+[MIT](LICENSE)
