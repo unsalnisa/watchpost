@@ -1,11 +1,11 @@
-module gozcu/example
+module github.com/unsalnisa/watchpost/example
 
 go 1.26.0
 
 require (
 	github.com/exaring/otelpgx v0.14.0
 	github.com/jackc/pgx/v5 v5.13.0
-	gozcu/sdk v0.0.0
+	github.com/unsalnisa/watchpost/sdk v0.0.0
 )
 
 require (
@@ -39,4 +39,4 @@ require (
 	google.golang.org/protobuf v1.36.12 // indirect
 )
 
-replace gozcu/sdk => ../sdk
+replace github.com/unsalnisa/watchpost/sdk => ../sdk

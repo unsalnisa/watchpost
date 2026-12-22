@@ -1,4 +1,4 @@
-module gozcu/backend
+module github.com/unsalnisa/watchpost/backend
 
 go 1.26.0
 

@@ -15,7 +15,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	gozcu "gozcu/sdk"
+	watchpost "github.com/unsalnisa/watchpost/sdk"
 )
 
 type product struct {
@@ -30,7 +30,7 @@ type shop struct {
 	paymentURL string
 }
 
-func openShopDB(ctx context.Context, client *gozcu.Client, url string) (*pgxpool.Pool, error) {
+func openShopDB(ctx context.Context, client *watchpost.Client, url string) (*pgxpool.Pool, error) {
 	cfg, err := pgxpool.ParseConfig(url)
 	if err != nil {
 		return nil, err
@@ -145,7 +145,7 @@ func (s *shop) pay(ctx context.Context, order int, amount float64) error {
 }
 
 func fail(w http.ResponseWriter, r *http.Request, message string, err error) {
-	gozcu.CaptureError(r.Context(), err)
+	watchpost.CaptureError(r.Context(), err)
 	slog.ErrorContext(r.Context(), message, "hata", err)
 	http.Error(w, message, http.StatusInternalServerError)
 }

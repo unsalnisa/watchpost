@@ -39,7 +39,7 @@ func (b *bufferedResponse) WriteHeader(status int)      { b.status = status }
 
 func (c *responseCache) wrap(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		key := "gozcu:cache:" + r.URL.Path + "?" + r.URL.Query().Encode()
+		key := "watchpost:cache:" + r.URL.Path + "?" + r.URL.Query().Encode()
 		if body, err := c.client.Get(r.Context(), key).Bytes(); err == nil {
 			cacheResults.WithLabelValues("hit").Inc()
 			w.Header().Set("Content-Type", "application/json")

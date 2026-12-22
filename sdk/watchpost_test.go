@@ -1,4 +1,4 @@
-package gozcu
+package watchpost
 
 import (
 	"context"
@@ -160,7 +160,7 @@ func TestRecordsRequests(t *testing.T) {
 			t.Errorf("olay %d hatası: %q, beklenen %q", i, gotErr, w.err)
 		}
 	}
-	if s := batch[2].Error.Stack; !strings.HasPrefix(s, "panic(") || !strings.Contains(s, "gozcu_test.go") {
+	if s := batch[2].Error.Stack; !strings.HasPrefix(s, "panic(") || !strings.Contains(s, "watchpost_test.go") {
 		t.Errorf("stack çöken satırı göstermiyor: %s", s)
 	}
 

@@ -1,6 +1,6 @@
 apiVersion: 1
 providers:
-  - name: gozcu
+  - name: watchpost
     type: file
     options:
-      path: /etc/gozcu
+      path: /etc/watchpost

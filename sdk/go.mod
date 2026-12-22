@@ -1,4 +1,4 @@
-module gozcu/sdk
+module github.com/unsalnisa/watchpost/sdk
 
 go 1.26.0
 

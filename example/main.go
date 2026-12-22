@@ -11,7 +11,7 @@ import (
 	"syscall"
 	"time"
 
-	gozcu "gozcu/sdk"
+	watchpost "github.com/unsalnisa/watchpost/sdk"
 )
 
 func env(name, fallback string) string {
@@ -35,7 +35,7 @@ func main() {
 	if service == "" {
 		log.Fatalf("bilinmeyen ROLE: %s", role)
 	}
-	client, err := gozcu.New(ctx, env("GOZCU_URL", "http://localhost:8080"), service)
+	client, err := watchpost.New(ctx, env("WATCHPOST_URL", "http://localhost:8080"), service)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -44,7 +44,7 @@ func main() {
 	mux := http.NewServeMux()
 	if role == "shop" {
 		pool, err := openShopDB(ctx, client,
-			env("DATABASE_URL", "postgres://gozcu:gozcu_dev@localhost:5433/gozcu?sslmode=disable"))
+			env("DATABASE_URL", "postgres://watchpost:watchpost_dev@localhost:5433/watchpost?sslmode=disable"))
 		if err != nil {
 			log.Fatal(err)
 		}

@@ -48,7 +48,7 @@ export function App() {
   const counts: Partial<Record<PageKey, number>> = { errors: overview.data?.open_errors, alerts: firing }
 
   useEffect(() => {
-    document.title = `${firing ? `(${firing}) ` : ''}${pages[pageKey].label} · Gözcü`
+    document.title = `${firing ? `(${firing}) ` : ''}${pages[pageKey].label} · Watchpost`
   }, [firing, pageKey])
 
   useEffect(() => {
@@ -78,7 +78,7 @@ export function App() {
     <div className="layout">
       <button className="skip" onClick={() => main.current?.focus()}>İçeriğe geç</button>
       <div className="sidebar">
-        <a className="brand" href={link('overview', '', scope)}><Eye alarmed={firing > 0} />Gözcü</a>
+        <a className="brand" href={link('overview', '', scope)}><Eye alarmed={firing > 0} />Watchpost</a>
         <button className="search-button" onClick={() => setSearching(true)}>
           <Icon name="search" /><span>Ara veya git</span><kbd>{shortcut}</kbd>
         </button>

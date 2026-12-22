@@ -1,4 +1,4 @@
-package gozcu
+package watchpost
 
 import (
 	"bytes"
@@ -17,7 +17,7 @@ const (
 	flushInterval = 2 * time.Second
 )
 
-var sdkLog = log.New(os.Stderr, "gozcu: ", log.LstdFlags)
+var sdkLog = log.New(os.Stderr, "watchpost: ", log.LstdFlags)
 
 type batcher[T any] struct {
 	url     string

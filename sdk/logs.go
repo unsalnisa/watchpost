@@ -1,4 +1,4 @@
-package gozcu
+package watchpost
 
 import (
 	"context"

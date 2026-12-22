@@ -1,4 +1,4 @@
-package gozcu
+package watchpost
 
 import (
 	"context"
@@ -87,7 +87,7 @@ func New(ctx context.Context, baseURL, service string) (*Client, error) {
 	c.traces = sdktrace.NewTracerProvider(
 		sdktrace.WithBatcher(exporter, sdktrace.WithBatchTimeout(flushInterval)),
 		sdktrace.WithResource(resource.NewSchemaless(attribute.String("service.name", service))))
-	c.tracer = c.traces.Tracer("gozcu/sdk")
+	c.tracer = c.traces.Tracer("github.com/unsalnisa/watchpost/sdk")
 
 	httpClient := &http.Client{Timeout: 5 * time.Second}
 	c.events = newBatcher[event](baseURL+"/api/v1/events/batch", httpClient, &c.dropped)

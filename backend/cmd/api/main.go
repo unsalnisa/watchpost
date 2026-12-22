@@ -17,7 +17,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 
-	"gozcu/backend/internal/db"
+	"github.com/unsalnisa/watchpost/backend/internal/db"
 )
 
 type Event struct {
@@ -110,7 +110,7 @@ func run() error {
 		return errors.New("RETENTION_DAYS pozitif bir sayı olmalı")
 	}
 
-	pool, err := db.Connect(ctx, env("DATABASE_URL", "postgres://gozcu:gozcu_dev@localhost:5433/gozcu?sslmode=disable"))
+	pool, err := db.Connect(ctx, env("DATABASE_URL", "postgres://watchpost:watchpost_dev@localhost:5433/watchpost?sslmode=disable"))
 	if err != nil {
 		return err
 	}
@@ -138,7 +138,7 @@ func run() error {
 	}
 	failed := make(chan error, 1)
 	go func() {
-		log.Printf("Gözcü API %s adresinde dinliyor", srv.Addr)
+		log.Printf("Watchpost API %s adresinde dinliyor", srv.Addr)
 		failed <- srv.ListenAndServe()
 	}()
 

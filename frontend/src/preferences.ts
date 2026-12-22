@@ -2,7 +2,7 @@ import { useState, useSyncExternalStore } from 'react'
 
 export type Theme = 'system' | 'light' | 'dark'
 
-const THEME_KEY = 'gozcu-theme'
+const THEME_KEY = 'watchpost-theme'
 
 export function readTheme(): Theme {
   try {
